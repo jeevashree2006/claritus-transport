@@ -5,15 +5,32 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ChartPie, CircleCheckBig, ClipboardList, ListOrdered, RefreshCw, Truck } from 'lucide-react';
-import { Alert, Badge, Button, Card, EmptyState, Loader, PageHeader, Select, StatCard, Table } from '../../components/ui-kit';
+import {
+  AlertTriangle,
+  Banknote,
+  ChartPie,
+  CircleCheckBig,
+  ClipboardList,
+  ListOrdered,
+  RefreshCw,
+  ShieldCheck,
+  Trophy,
+  Truck,
+} from 'lucide-react';
+import { Alert, Badge, Button, Card, EmptyState, PageHeader, Select, Table } from '../../components/ui-kit';
 import { ROLES } from '../../config/roles';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
 import AlertsList from './components/AlertsList';
+import DashboardSkeleton from './components/DashboardSkeleton';
 import DonutChart from './components/DonutChart';
-import StageBars from './components/StageBars';
+import KpiCard from './components/KpiCard';
+import SignedInBanner from './components/SignedInBanner';
+import SettlementPanel from './components/SettlementPanel';
+import StagePipeline from './components/StagePipeline';
+import TopTransporters from './components/TopTransporters';
 import { dashboardService } from './services/dashboardService';
+import { share } from './utils/format';
 import './DashboardPage.css';
 
 const REFRESH_MS = 60_000;
@@ -69,6 +86,7 @@ export default function DashboardPage() {
   }, [load]);
 
   const header = (
+    <>
     <PageHeader
       title="Transport operations"
       subtitle={
@@ -99,6 +117,8 @@ export default function DashboardPage() {
         )
       }
     />
+    <SignedInBanner user={user} />
+    </>
   );
 
   if (!data) {
@@ -110,14 +130,20 @@ export default function DashboardPage() {
             {error}
           </Alert>
         ) : (
-          <Loader showLabel label="Loading dashboard" />
+          <DashboardSkeleton />
         )}
       </div>
     );
   }
 
   const { kpis, tripStatus, requirementsByStage, recentRequirements, alerts } = data;
+  // Added fields – fall back gracefully if an older server does not send them.
+  const settlement = data.settlement;
+  const topTransporters = data.topTransporters || [];
+  const activity = data.activity || [];
   const periodLabel = data.period.label.toLowerCase();
+  const trips = tripStatus.total;
+  const series = (key) => activity.map((bucket) => bucket[key]);
 
   return (
     <div className={['dashboard', loading && 'dashboard--loading'].filter(Boolean).join(' ')} aria-busy={loading || undefined}>
@@ -125,24 +151,80 @@ export default function DashboardPage() {
       {error && <Alert tone="danger">{error}</Alert>}
 
       <section className="dashboard__kpis" aria-label="Key figures">
-        <StatCard label="Total requirements" value={kpis.requirements} icon={ClipboardList} tone="primary" />
-        <StatCard label="In transit" value={kpis.inTransit} icon={Truck} tone="warning" />
-        <StatCard label="Delivered" value={kpis.delivered} icon={CircleCheckBig} tone="success" />
-        <StatCard label="Delayed" value={kpis.delayed} icon={AlertTriangle} tone="danger" />
+        <KpiCard
+          label="Requirements"
+          value={kpis.requirements}
+          icon={ClipboardList}
+          tone="primary"
+          series={series('requirements')}
+          meter={share(trips, kpis.requirements)}
+          meterLabel="of requirements have a vehicle booked"
+          caption={`${trips} booked · ${kpis.closed} closed`}
+        />
+        <KpiCard
+          label="In transit"
+          value={kpis.inTransit}
+          unit={kpis.inTransit === 1 ? 'trip' : 'trips'}
+          icon={Truck}
+          tone="warning"
+          series={series('inTransit')}
+          meter={share(kpis.inTransit, trips)}
+          meterLabel="of booked trips"
+          caption={trips ? 'On the road now' : 'No trips booked yet'}
+        />
+        <KpiCard
+          label="Delivered"
+          value={kpis.delivered}
+          unit={kpis.delivered === 1 ? 'trip' : 'trips'}
+          icon={CircleCheckBig}
+          tone="success"
+          series={series('delivered')}
+          meter={share(kpis.delivered, trips)}
+          meterLabel="of booked trips"
+          caption={trips ? 'Reached destination' : 'No trips booked yet'}
+        />
+        <KpiCard
+          label="Delayed"
+          value={kpis.delayed}
+          unit={kpis.delayed === 1 ? 'trip' : 'trips'}
+          icon={AlertTriangle}
+          tone="danger"
+          series={series('delayed')}
+          meter={share(kpis.delayed, trips)}
+          meterLabel="of booked trips"
+          caption={kpis.delayed ? 'Running late' : 'All vehicles on time'}
+        />
       </section>
 
-      <div className="dashboard__row">
+      <div className="dashboard__row dashboard__row--three">
         <Card title="Trip status" icon={ChartPie}>
-          {tripStatus.total > 0 ? (
-            <DonutChart segments={tripStatus.segments} total={tripStatus.total} totalLabel="Trips" />
+          {trips > 0 ? (
+            <DonutChart segments={tripStatus.segments} total={trips} totalLabel="Trips" />
           ) : (
             <EmptyState icon={Truck} title="No trips booked" description={`No vehicle has been booked for requirements created ${periodLabel}.`} />
           )}
         </Card>
-        <Card title="Requirements by stage" icon={ListOrdered}>
-          <StageBars items={requirementsByStage} />
+        {settlement && (
+          <Card title="Settlement" icon={Banknote}>
+            {settlement.trips > 0 ? (
+              <SettlementPanel settlement={settlement} />
+            ) : (
+              <EmptyState icon={Banknote} title="No approved rates" description={`No rate has been approved for requirements created ${periodLabel}.`} />
+            )}
+          </Card>
+        )}
+        <Card title="Top transporters" icon={Trophy}>
+          {topTransporters.length > 0 ? (
+            <TopTransporters items={topTransporters} />
+          ) : (
+            <EmptyState icon={Trophy} title="No trips yet" description={`Transporters appear here once a vehicle is booked ${periodLabel}.`} />
+          )}
         </Card>
       </div>
+
+      <Card title="Requirements by stage" icon={ListOrdered}>
+        <StagePipeline items={requirementsByStage} />
+      </Card>
 
       <div className="dashboard__row dashboard__row--wide-left">
         <Card
@@ -162,13 +244,20 @@ export default function DashboardPage() {
           {alerts.length > 0 ? (
             <AlertsList items={canOpenRecords ? alerts : alerts.map(({ to: _to, ...rest }) => rest)} />
           ) : (
-            <p className="dashboard__all-clear">Nothing needs attention right now.</p>
+            <div className="dashboard__all-clear">
+              <span className="dashboard__all-clear-icon" aria-hidden="true">
+                <ShieldCheck size={24} />
+              </span>
+              <p className="dashboard__all-clear-title">All clear</p>
+              <p className="dashboard__all-clear-text">Nothing needs attention right now.</p>
+            </div>
           )}
         </Card>
       </div>
 
       <p className="dashboard__note">
-        Cards, trip status, stages and recent requirements cover requirements created {periodLabel}. Alerts cover
+        Cards, trip status, settlement, top transporters, stages and recent requirements cover requirements created{' '}
+        {periodLabel}; card trend lines show them by creation date. Alerts cover
         every open requirement. A vehicle counts as delayed when it is not loaded {data.lateAfterMinutes} minutes after
         its expected reporting time (Settings › Trips & Follow-up).
       </p>

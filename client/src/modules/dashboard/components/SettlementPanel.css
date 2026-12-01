@@ -1,0 +1,103 @@
+.dash-settlement {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.dash-settlement__headline {
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-hover);
+}
+
+.dash-settlement__eyebrow {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.dash-settlement__amount {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dash-settlement__sub {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.dash-settlement__progress-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.dash-settlement__progress-pct {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.dash-settlement__bar {
+  display: block;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-hover);
+  overflow: hidden;
+}
+
+.dash-settlement__bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  transition: width var(--transition-base);
+}
+
+.dash-settlement__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.dash-settlement__item {
+  --accent: var(--color-text);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.dash-settlement__item--danger {
+  --accent: var(--color-danger);
+}
+.dash-settlement__item--success {
+  --accent: var(--color-success);
+}
+
+.dash-settlement__item dt {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.dash-settlement__item dd {
+  margin: var(--space-1) 0 0;
+  font-weight: var(--font-weight-semibold);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dash-settlement__foot {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
