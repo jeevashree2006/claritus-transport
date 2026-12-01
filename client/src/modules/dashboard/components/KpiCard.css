@@ -1,0 +1,179 @@
+.kpi-card {
+  --tone: var(--color-primary);
+  --tone-strong: var(--color-primary-hover);
+  --tone-soft: var(--color-primary-soft);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-5);
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition-base), transform var(--transition-base), border-color var(--transition-base);
+}
+
+/* Soft colour wash in the top-right corner. */
+.kpi-card::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: -60px;
+  right: -60px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tone) 14%, transparent) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.kpi-card:hover {
+  border-color: color-mix(in srgb, var(--tone) 35%, var(--color-border));
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.kpi-card--success {
+  --tone: var(--color-success);
+  --tone-strong: var(--color-success-strong);
+  --tone-soft: var(--color-success-soft);
+}
+.kpi-card--warning {
+  --tone: var(--color-warning);
+  --tone-strong: var(--color-warning-strong);
+  --tone-soft: var(--color-warning-soft);
+}
+.kpi-card--danger {
+  --tone: var(--color-danger);
+  --tone-strong: var(--color-danger-strong);
+  --tone-soft: var(--color-danger-soft);
+}
+
+/* ---- Head: icon tile, label, share pill -------------------------------- */
+.kpi-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.kpi-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--tone) 0%, var(--tone-strong) 100%);
+  color: #fff;
+  box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--tone) 70%, transparent);
+}
+
+.kpi-card__label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  color: var(--color-text);
+  overflow-wrap: break-word;
+}
+
+.kpi-card__pill {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: var(--tone-soft);
+  color: var(--tone-strong);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- Body: big number and trend chart ---------------------------------- */
+.kpi-card__body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 48px;
+}
+
+.kpi-card__value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: 2.25rem;
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-card__unit {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0;
+  color: var(--color-text-muted);
+}
+
+.kpi-card__spark {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 50%;
+  color: var(--tone);
+}
+
+/* Stronger fill under the trend line than the UI-kit default. */
+.kpi-card__spark .sparkline__area {
+  opacity: 0.16;
+}
+
+/* ---- Meter and caption -------------------------------------------------- */
+.kpi-card__meter-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.kpi-card__meter {
+  flex: 1;
+  display: block;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--tone-soft);
+  overflow: hidden;
+}
+
+.kpi-card__meter-fill {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--tone-strong) 0%, var(--tone) 100%);
+  transition: width 0.6s ease-out;
+}
+
+.kpi-card__caption {
+  margin-top: auto; /* captions line up along the bottom of every card */
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kpi-card,
+  .kpi-card__meter-fill {
+    transition: none;
+  }
+  .kpi-card:hover {
+    transform: none;
+  }
+}

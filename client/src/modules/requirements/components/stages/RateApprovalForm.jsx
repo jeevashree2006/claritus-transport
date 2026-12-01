@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { CheckCircle2, IndianRupee, MessageSquare } from 'lucide-react';
 import { Alert, Badge, Button, Input, Table } from '../../../../components/ui-kit';
+import useVetting, { needsReason, vettingFor } from '../../../agent/useVetting';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
 import { formatDate, formatMoney } from '../../utils/format';
@@ -18,6 +19,8 @@ export default function RateApprovalForm({ requirement, onSaved }) {
   const [rate, setRate] = useState('');
   const [note, setNote] = useState('');
   const { submitting, error, fieldErrors, setFieldErrors, submit } = useStageSubmit(onSaved);
+  const vetting = useVetting(requirement.requirementNo); // transporter check (AI agent)
+  const flagged = pick != null && needsReason(vetting, pick);
 
   const choose = (quote) => {
     setPick(quote.transporterId);
@@ -30,12 +33,13 @@ export default function RateApprovalForm({ requirement, onSaved }) {
     const errors = {};
     if (!pick) errors.transporterId = 'Choose a transporter';
     if (!(Number(rate) > 0)) errors.approvedRate = 'Enter the final rate';
+    if (flagged && !note.trim()) errors.note = 'Transporter check flagged this transporter. Give a reason for approving.';
     if (Object.keys(errors).length) return setFieldErrors(errors);
     return submit(() =>
       requirementsService.approveRate(requirement.requirementNo, {
         transporterId: pick,
         approvedRate: Number(rate),
-        note: note.trim(),
+        note: (flagged ? `Approved despite transporter check: ${note.trim()}` : note.trim()).slice(0, 300),
       })
     );
   };
@@ -61,7 +65,12 @@ export default function RateApprovalForm({ requirement, onSaved }) {
       header: 'Transporter',
       render: (q) => (
         <>
-          {q.transporterName} {q.amount === lowest && <Badge tone="success">Lowest</Badge>}
+          {q.transporterName} {q.amount === lowest && <Badge tone="success">Lowest</Badge>}{' '}
+          {vettingFor(vetting, q.transporterId) && (
+            <Badge tone={{ proven: 'success', check: 'warning', new: 'info' }[vettingFor(vetting, q.transporterId).status]}>
+              {vettingFor(vetting, q.transporterId).statusLabel}
+            </Badge>
+          )}
         </>
       ),
     },
@@ -131,12 +140,15 @@ export default function RateApprovalForm({ requirement, onSaved }) {
           disabled={submitting}
         />
         <Input
-          label="Note"
+          label={flagged ? 'Reason for approving (required)' : 'Note'}
           icon={MessageSquare}
-          placeholder="Negotiated from ₹31,000"
-          maxLength={300}
+          placeholder={flagged ? 'Spoke to them, vehicle confirmed for the date' : 'Negotiated from ₹31,000'}
+          maxLength={250}
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => {
+            setNote(e.target.value);
+            if (fieldErrors.note) setFieldErrors((prev) => ({ ...prev, note: undefined }));
+          }}
           error={fieldErrors.note}
           disabled={submitting}
         />

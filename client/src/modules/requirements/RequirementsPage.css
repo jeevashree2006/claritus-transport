@@ -65,6 +65,16 @@
   min-width: 180px;
 }
 
+/* Long messages (e.g. the AI agent's) stay at two lines; the full text is in the tooltip. */
+.req-cell-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  max-width: 320px;
+  overflow: hidden;
+}
+
 /* ---- Form ---------------------------------------------------------------- */
 .req-form {
   display: flex;

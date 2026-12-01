@@ -8,7 +8,8 @@
  *   app_settings via getSetting                                               (Settings module)
  *
  * Period figures (cards, trip status, stages, recent list) cover requirements created in the
- * chosen period. Alerts are about what needs attention now, so they cover every open requirement.
+ * chosen period, as do settlement (money), top transporters and activity (sparkline series).
+ * Alerts are about what needs attention now, so they cover every open requirement.
  *
  * Trip state of a booked, non-cancelled requirement:
  *   delivered   unloaded (stage 7 or later, or closed)
@@ -86,7 +87,8 @@ export async function getDashboard({ period } = {}) {
             (b.expected_reporting_at IS NOT NULL AND ml.id IS NULL
               AND UTC_TIMESTAMP() > b.expected_reporting_at + INTERVAL ? MINUTE) AS overdue,
             a.approved_rate                           AS approvedRate,
-            d.damage_amount                           AS damageAmount
+            d.damage_amount                           AS damageAmount,
+            p.paid                                    AS paidAmount
        FROM requirements r
        JOIN locations lf     ON lf.id = r.from_location_id
        JOIN locations lt     ON lt.id = r.to_location_id
@@ -97,6 +99,8 @@ export async function getDashboard({ period } = {}) {
        LEFT JOIN transporters tb              ON tb.id = b.transporter_id
        LEFT JOIN requirement_milestones ml    ON ml.requirement_id = r.id AND ml.milestone = 'loaded'
        LEFT JOIN requirement_deliveries d     ON d.requirement_id = r.id
+       LEFT JOIN (SELECT requirement_id, SUM(amount) AS paid
+                    FROM requirement_payments GROUP BY requirement_id) p ON p.requirement_id = r.id
       WHERE r.status = 'open' OR ${from ? 'r.created_at >= ?' : '1 = 1'}
       ORDER BY r.created_at DESC, r.id DESC`,
     from ? [lateShift, from] : [lateShift]
@@ -162,6 +166,66 @@ export async function getDashboard({ period } = {}) {
     };
   });
 
+  // ---- Money (period requirements with an approved rate, not cancelled) ----------
+  //   payable = approved rate − damage deduction; outstanding = payable − paid (never below 0).
+  const rated = inPeriod.filter((r) => r.status !== 'cancelled' && r.approvedRate != null);
+  //   due = the part of outstanding whose POD is already verified (delivery recorded).
+  const settlement = { trips: rated.length, approved: 0, damage: 0, payable: 0, paid: 0, outstanding: 0, due: 0 };
+  for (const r of rated) {
+    const rate = Number(r.approvedRate || 0);
+    const damage = Number(r.damageAmount || 0);
+    const paid = Number(r.paidAmount || 0);
+    const left = Math.max(rate - damage - paid, 0);
+    settlement.approved += rate;
+    settlement.damage += damage;
+    settlement.payable += Math.max(rate - damage, 0); // a deduction never makes a trip's payable negative
+    settlement.paid += paid;
+    settlement.outstanding += left;
+    if (r.damageAmount != null) settlement.due += left;
+  }
+  for (const k of ['approved', 'damage', 'payable', 'paid', 'outstanding', 'due']) settlement[k] = round2(settlement[k]);
+
+  // ---- Top transporters (booked, non-cancelled period trips) ----------------------
+  const byTransporter = new Map();
+  for (const r of inPeriod) {
+    const state = tripState(r);
+    if (!state || !r.transporterName) continue;
+    const t = byTransporter.get(r.transporterName) || { name: r.transporterName, trips: 0, delivered: 0, value: 0 };
+    t.trips += 1;
+    if (state === 'delivered') t.delivered += 1;
+    t.value += Number(r.approvedRate || 0) - Number(r.damageAmount || 0);
+    byTransporter.set(r.transporterName, t);
+  }
+  const topTransporters = [...byTransporter.values()]
+    .sort((a, b) => b.trips - a.trips || b.value - a.value || a.name.localeCompare(b.name))
+    .slice(0, 5)
+    .map((t) => ({ ...t, value: round2(t.value) }));
+
+  // ---- Activity: period requirements by creation date, in 8 equal buckets ----------
+  // Series feed the card sparklines (requirements created, and their current trip state).
+  const BUCKETS = 8;
+  const now = Date.now();
+  const startMs = from
+    ? from.getTime()
+    : inPeriod.reduce((min, r) => Math.min(min, new Date(r.createdAt).getTime()), now);
+  const span = Math.max(now - startMs, 1);
+  const activity = Array.from({ length: BUCKETS }, (_, i) => ({
+    from: new Date(startMs + (span * i) / BUCKETS),
+    requirements: 0,
+    inTransit: 0,
+    delivered: 0,
+    delayed: 0,
+  }));
+  for (const r of inPeriod) {
+    const i = Math.min(BUCKETS - 1, Math.max(0, Math.floor(((new Date(r.createdAt).getTime() - startMs) / span) * BUCKETS)));
+    const b = activity[i];
+    b.requirements += 1;
+    const s = tripState(r);
+    if (s === 'in_transit') b.inTransit += 1;
+    else if (s === 'delivered') b.delivered += 1;
+    else if (s === 'delayed') b.delayed += 1;
+  }
+
   // ---- Alerts: what needs attention now (every open requirement) -----------------
   const [[bank]] = await pool.query("SELECT COUNT(*) AS n FROM transporters WHERE bank_status = 'pending'");
   const atStage = (no) => open.filter((r) => r.stage === no);
@@ -224,5 +288,8 @@ export async function getDashboard({ period } = {}) {
     requirementsByStage: byStage,
     recentRequirements,
     alerts,
+    settlement,
+    topTransporters,
+    activity,
   };
 }

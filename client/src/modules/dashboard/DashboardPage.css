@@ -20,7 +20,8 @@
   gap: var(--space-5);
 }
 
-@media (max-width: 1023px) {
+/* Four cards need about 1200px of screen (the sidebar takes ~240px); below that, two per row. */
+@media (max-width: 1199px) {
   .dashboard__kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-4);
@@ -48,6 +49,107 @@
   .dashboard__row,
   .dashboard__row--wide-left {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Three panels (trip status, settlement, top transporters): 3 / 2 / 1 columns. */
+.dashboard__row--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 1280px) {
+  .dashboard__row--three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .dashboard__row--three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Soft fade while a period change or refresh is loading. */
+.dashboard--loading .dashboard__kpis,
+.dashboard--loading .card {
+  opacity: 0.6;
+  transition: opacity var(--transition-base);
+}
+
+/* ---- Alerts: all clear --------------------------------------------------- */
+.dashboard__all-clear {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 100%;
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.dashboard__all-clear-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.dashboard__all-clear-title {
+  font-weight: var(--font-weight-semibold);
+}
+
+.dashboard__all-clear-text {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.dashboard__note {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* ---- First-load skeleton -------------------------------------------------- */
+.dashboard-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.dashboard-skeleton__block {
+  border-radius: var(--radius-lg);
+  background: linear-gradient(90deg, var(--color-hover) 25%, var(--color-surface) 50%, var(--color-hover) 75%);
+  background-size: 200% 100%;
+  animation: dashboard-shimmer 1.4s ease-in-out infinite;
+}
+
+.dashboard-skeleton__block--kpi {
+  height: 148px;
+}
+.dashboard-skeleton__block--panel {
+  height: 280px;
+}
+.dashboard-skeleton__block--wide {
+  height: 200px;
+}
+
+@keyframes dashboard-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-skeleton__block {
+    animation: none;
   }
 }
 

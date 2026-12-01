@@ -1,0 +1,394 @@
+/**
+ * Reads what a transporter wrote on WhatsApp.
+ *  - readQuote:       their rate for the enquiry, or that they declined
+ *  - readTripDetails: vehicle number, driver name, driver mobile, reporting time
+ *
+ * With OPENROUTER_API_KEY (preferred) or ANTHROPIC_API_KEY set, an LLM reads the message (handles "23.5k", Tamil/Hindi mixed text,
+ * "same as last time", several messages, ...). Without a key - or if the call fails - simple
+ * built-in rules are used, so the flow never stops because of the LLM.
+ */
+import Anthropic from '@anthropic-ai/sdk';
+import { agentConfig, isLlmEnabled, llmProvider } from './agent.config.js';
+
+let client = null;
+const getClient = () => (client ||= new Anthropic({ apiKey: agentConfig.llm.apiKey, maxRetries: 2, timeout: 60_000 }));
+
+const SYSTEM = `You read WhatsApp messages that Indian road transporters (truck owners and fleet operators)
+send to a company's transport coordinator. Messages are short and informal and may mix English with
+Tamil, Hindi, Kannada or Telugu words written in English letters. Amounts are in Indian rupees:
+"23.5k" means 23500, "1.2 lakh" means 120000, "23,500/-" means 23500. A 10-digit number starting
+with 6-9 is a mobile number, never an amount. Indian vehicle numbers look like "TN 70 AB 4521".
+Only report what the transporter actually wrote; use an empty value when something is not stated.`;
+
+/** Asks whichever LLM is configured (OpenRouter first, then Claude directly) for JSON matching `schema`. */
+/**
+ * Options: { system, maxTokens, file: { name, mime, base64 } } - `file` is an image or PDF the model reads
+ * together with the instruction (delivery documents).
+ */
+export function askLLM(instruction, schema, options = {}) {
+  return llmProvider() === 'openrouter' ? askOpenRouter(instruction, schema, options) : askClaude(instruction, schema, options);
+}
+
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+
+async function askOpenRouter(instruction, schema, { system = SYSTEM, maxTokens = 2000, file = null } = {}) {
+  let content = instruction;
+  let plugins;
+  if (file) {
+    const dataUrl = `data:${file.mime};base64,${file.base64}`;
+    const part =
+      file.mime === 'application/pdf'
+        ? { type: 'file', file: { filename: file.name, file_data: dataUrl } }
+        : { type: 'image_url', image_url: { url: dataUrl } };
+    content = [{ type: 'text', text: instruction }, part];
+    // PDFs: OpenRouter's free text extraction, so models that only read images can still read a typed PDF
+    if (file.mime === 'application/pdf') plugins = [{ id: 'file-parser', pdf: { engine: 'pdf-text' } }];
+  }
+  const body = JSON.stringify({
+    model: agentConfig.openRouter.model,
+    max_tokens: maxTokens,
+    reasoning: { effort: 'low' },
+    response_format: { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema } },
+    provider: { require_parameters: true }, // only route to providers that honour the JSON schema
+    ...(plugins ? { plugins } : {}),
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content },
+    ],
+  });
+
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    let res;
+    try {
+      res = await fetch(OPENROUTER_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${agentConfig.openRouter.apiKey}`, 'Content-Type': 'application/json' },
+        body,
+        signal: AbortSignal.timeout(file ? 120_000 : 60_000),
+      });
+    } catch (error) {
+      lastError = error; // network error or timeout: retry
+      continue;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      const status = data.error?.code || res.status;
+      lastError = new Error(`OpenRouter ${status}: ${data.error?.message || res.statusText}`);
+      if (status === 429 || Number(status) >= 500) {
+        await new Promise((r) => setTimeout(r, attempt * 1000));
+        continue;
+      }
+      throw lastError; // 400/401/402/403: retrying won't help
+    }
+    const choice = data.choices?.[0];
+    const text = choice?.message?.content;
+    if (!text) throw new Error(`No answer from OpenRouter (finish reason: ${choice?.finish_reason || 'unknown'}).`);
+    return JSON.parse(text);
+  }
+  throw lastError;
+}
+
+async function askClaude(instruction, schema, { system = SYSTEM, maxTokens = 2000, file = null } = {}) {
+  const content = file
+    ? [
+        file.mime === 'application/pdf'
+          ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.base64 } }
+          : { type: 'image', source: { type: 'base64', media_type: file.mime, data: file.base64 } },
+        { type: 'text', text: instruction },
+      ]
+    : instruction;
+  const response = await getClient().beta.messages.create({
+    model: agentConfig.llm.model,
+    max_tokens: maxTokens,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default', // if the model declines, the API retries on a suitable fallback model
+    system,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+    messages: [{ role: 'user', content }],
+  });
+  if (response.stop_reason === 'refusal') throw new Error('The model declined to read this message.');
+  const text = response.content.find((b) => b.type === 'text')?.text;
+  if (!text) throw new Error(`No answer from the model (stop reason: ${response.stop_reason}).`);
+  return JSON.parse(text);
+}
+
+/* ------------------------------------------------------------------ quotes */
+
+const QUOTE_SCHEMA = {
+  type: 'object',
+  properties: {
+    intent: {
+      type: 'string',
+      enum: ['quote', 'decline', 'question', 'other'],
+      description: 'quote = gives a rate; decline = no vehicle / not interested; question = asks something back',
+    },
+    amount: { type: 'number', description: 'Total rate in rupees for the whole trip; 0 when no rate is given' },
+    vehicle_available: { type: 'string', enum: ['yes', 'no', 'unknown'] },
+    summary: { type: 'string', description: 'One short sentence in English for the coordinator' },
+  },
+  required: ['intent', 'amount', 'vehicle_available', 'summary'],
+  additionalProperties: false,
+};
+
+const DECLINE_RE = /\b(no vehicle|not available|vehicle (is )?not|sorry|can'?t|cannot|unable|no truck|not possible|busy|full)\b/i;
+
+/** Rule-based rate reader: the largest plausible rupee amount that isn't a phone number. */
+export function ruleQuote(text) {
+  const clean = String(text || '');
+  const candidates = [];
+  const re = /(?:₹|rs\.?|inr)?\s*(\d{1,3}(?:,\d{2,3})+|\d+(?:\.\d+)?)\s*(k|thousand|lakh|lakhs|lac|l)?\b/gi;
+  for (const m of clean.matchAll(re)) {
+    const digits = m[1].replace(/,/g, '');
+    if (/^[6-9]\d{9}$/.test(digits)) continue; // mobile number
+    let value = Number(digits);
+    const unit = (m[2] || '').toLowerCase();
+    if (unit === 'k' || unit === 'thousand') value *= 1000;
+    else if (unit) value *= 100000;
+    if (value >= 500 && value <= 10000000) candidates.push(Math.round(value));
+  }
+  const amount = candidates.length ? Math.max(...candidates) : 0;
+  const declined = !amount && DECLINE_RE.test(clean);
+  return {
+    intent: amount ? 'quote' : declined ? 'decline' : clean.includes('?') ? 'question' : 'other',
+    amount,
+    vehicleAvailable: declined ? false : amount ? true : null,
+    summary: amount ? `Quoted ₹${amount.toLocaleString('en-IN')}` : declined ? 'Declined / no vehicle' : 'Replied without a rate',
+    source: 'rules',
+  };
+}
+
+export async function readQuote(text, ctx) {
+  if (!isLlmEnabled()) return ruleQuote(text);
+  try {
+    const out = await askLLM(
+      `Enquiry ${ctx.requirementNo}: ${ctx.route}, ${ctx.material}, ${ctx.quantity}, vehicle ${ctx.vehicle}, loading ${ctx.loadingDate}.\n` +
+        `The transporter's WhatsApp messages about it, oldest first:\n"""\n${text}\n"""\n` +
+        'What is their answer? If they gave several rates, use the latest one.',
+      QUOTE_SCHEMA
+    );
+    const amount = out.amount > 0 && out.amount <= 10000000 ? Math.round(out.amount) : 0;
+    return {
+      intent: amount ? 'quote' : out.intent === 'quote' ? 'other' : out.intent,
+      amount,
+      vehicleAvailable: out.vehicle_available === 'yes' ? true : out.vehicle_available === 'no' ? false : null,
+      summary: String(out.summary || '').slice(0, 300),
+      source: 'llm',
+    };
+  } catch (error) {
+    console.warn(`[agent:llm] Falling back to rules for a quote: ${error.message}`);
+    return ruleQuote(text);
+  }
+}
+
+/* ------------------------------------------------------------------ trip details */
+
+const TRIP_SCHEMA = {
+  type: 'object',
+  properties: {
+    vehicle_no: { type: 'string', description: 'Vehicle registration number, e.g. TN 70 AB 4521; empty if not given' },
+    driver_name: { type: 'string', description: 'Driver name; empty if not given' },
+    driver_mobile: { type: 'string', description: 'Driver 10-digit mobile number; empty if not given' },
+    reporting_at: {
+      type: 'string',
+      description: 'When the vehicle reports for loading as YYYY-MM-DD HH:MM (24h); empty if not given',
+    },
+    summary: { type: 'string', description: 'One short sentence in English for the coordinator' },
+  },
+  required: ['vehicle_no', 'driver_name', 'driver_mobile', 'reporting_at', 'summary'],
+  additionalProperties: false,
+};
+
+const VEHICLE_RE = /\b([A-Z]{2})[\s-]?(\d{1,2})[\s-]?([A-Z]{0,3})[\s-]?(\d{1,4})\b/i;
+
+export function normaliseVehicleNo(raw) {
+  const m = String(raw || '').toUpperCase().match(VEHICLE_RE);
+  if (!m || (!m[3] && m[4].length < 4)) return '';
+  return [m[1], m[2], m[3], m[4]].filter(Boolean).join(' ');
+}
+
+export function normaliseMobile(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  const ten = digits.slice(-10);
+  return /^[6-9]\d{9}$/.test(ten) && (digits.length === 10 || digits.length === 12) ? ten : '';
+}
+
+/** Rule-based reader for vehicle and driver details. */
+export function ruleTripDetails(text) {
+  // Messages are joined with line breaks, oldest first: nothing is read across a line break,
+  // and when a value appears more than once the latest one wins (a correction).
+  const clean = String(text || '');
+  const last = (arr) => (arr.length ? arr[arr.length - 1] : '');
+
+  const mobiles = [...clean.replace(/(\d)[ \t-](?=\d)/g, '$1').matchAll(/(?:\+?91)?[6-9]\d{9}\b/g)].map((m) => normaliseMobile(m[0]));
+  const names = [...clean.matchAll(/(?:driver(?:[ \t]*name)?|name)[ \t]*(?:is|[:\-=])?[ \t]*([A-Za-z][A-Za-z.]*(?:[ \t]+[A-Za-z][A-Za-z.]*){0,3})/gi)]
+    .map((m) => m[1].replace(/[ \t]+(mobile|mob|phone|ph|no|number|vehicle|lorry|truck|and)\b.*$/i, '').trim())
+    .filter((n) => n.length >= 2 && !/^(mobile|mob|phone|ph|no|number|vehicle|details?)$/i.test(n));
+  const withoutPhones = clean.replace(/(?:\+?91[ \t-]?)?[6-9]\d{4}[ \t-]?\d{5}\b/g, ' ');
+  const vehicles = withoutPhones.split('\n').map(normaliseVehicleNo).filter(Boolean);
+  return {
+    vehicleNo: last(vehicles),
+    driverName: last(names),
+    driverMobile: last(mobiles.filter(Boolean)),
+    reportingAt: '',
+    summary: 'Read with built-in rules',
+    source: 'rules',
+  };
+}
+
+export async function readTripDetails(text, ctx) {
+  if (!isLlmEnabled()) return ruleTripDetails(text);
+  try {
+    const out = await askLLM(
+      `Approved trip ${ctx.requirementNo}: ${ctx.route}, loading date ${ctx.loadingDate}. Today is ${ctx.today}.\n` +
+        `The transporter's WhatsApp messages after we asked for the vehicle and driver details, oldest first:\n"""\n${text}\n"""\n` +
+        'Extract the latest details they gave.',
+      TRIP_SCHEMA
+    );
+    const reporting = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(out.reporting_at) ? out.reporting_at : '';
+    return {
+      vehicleNo: normaliseVehicleNo(out.vehicle_no),
+      driverName: String(out.driver_name || '').trim().slice(0, 120),
+      driverMobile: normaliseMobile(out.driver_mobile),
+      reportingAt: reporting,
+      summary: String(out.summary || '').slice(0, 300),
+      source: 'llm',
+    };
+  } catch (error) {
+    console.warn(`[agent:llm] Falling back to rules for trip details: ${error.message}`);
+    return ruleTripDetails(text);
+  }
+}
+
+/* ------------------------------------------------------------------ delivery documents (POD) */
+
+const DOC_SYSTEM = `You check delivery documents for an Indian transport coordinator: proof of delivery (POD),
+signed and stamped received copies, lorry receipts (LR / consignment notes) and delivery challans.
+They are often photos of paper, partly handwritten, in English or mixed with Tamil, Hindi, Kannada or Telugu.
+Read only what is actually on the document; never guess. Compare it with the trip details you are given.
+Indian vehicle numbers look like "TN 70 AB 4521"; spacing and dashes don't matter. Place names can be spelt
+differently (Bengaluru/Bangalore, Chennai/Madras) or include an area or company address in that city - that is a match.`;
+
+const DOC_FIELDS = ['requirement_no', 'vehicle_no', 'transporter', 'driver', 'from_place', 'to_place', 'material', 'quantity', 'date', 'signature', 'stamp'];
+
+const DOC_SCHEMA = {
+  type: 'object',
+  properties: {
+    readable: { type: 'boolean', description: 'false if the image/PDF is too blurred, cut off or is not a document' },
+    document_type: { type: 'string', description: 'e.g. POD / received copy, lorry receipt, delivery challan, invoice, other' },
+    extracted: {
+      type: 'object',
+      properties: {
+        document_number: { type: 'string', description: 'POD / LR / challan number; empty if none' },
+        document_date: { type: 'string', description: 'Date on the document as YYYY-MM-DD; empty if none' },
+        vehicle_no: { type: 'string' },
+        from_place: { type: 'string' },
+        to_place: { type: 'string' },
+        material: { type: 'string' },
+        quantity: { type: 'string', description: 'With unit, as written' },
+        received_by: { type: 'string', description: 'Name of the person who received the goods; empty if none' },
+        damage_remarks: { type: 'string', description: 'Any damage / shortage / short-receipt remark; empty if none' },
+      },
+      required: ['document_number', 'document_date', 'vehicle_no', 'from_place', 'to_place', 'material', 'quantity', 'received_by', 'damage_remarks'],
+      additionalProperties: false,
+    },
+    checks: {
+      type: 'array',
+      description: `One entry for each of: ${DOC_FIELDS.join(', ')}`,
+      items: {
+        type: 'object',
+        properties: {
+          field: { type: 'string', enum: DOC_FIELDS },
+          found: { type: 'string', description: 'What the document shows for this item; empty if not on it' },
+          status: { type: 'string', enum: ['match', 'mismatch', 'not_found'] },
+          note: { type: 'string', description: 'Short reason, in English' },
+        },
+        required: ['field', 'found', 'status', 'note'],
+        additionalProperties: false,
+      },
+    },
+    summary: { type: 'string', description: 'Two short sentences for the admin: what the document is and whether it fits this trip' },
+  },
+  required: ['readable', 'document_type', 'extracted', 'checks', 'summary'],
+  additionalProperties: false,
+};
+
+const EXPECTED_FOR = (e) => ({
+  requirement_no: [e.requirementNo, e.salesOrderRef].filter(Boolean).join(' or sales order '),
+  vehicle_no: e.vehicleNo,
+  transporter: e.transporter,
+  driver: [e.driverName, e.driverMobile].filter(Boolean).join(', '),
+  from_place: e.from,
+  to_place: e.to,
+  material: e.material,
+  quantity: e.quantity,
+  date: `on or after the loading date ${e.loadingDate}${e.deliveryDate ? ` (expected delivery ${e.deliveryDate})` : ''}`,
+  signature: 'receiver signature present',
+  stamp: 'consignee company stamp/seal present',
+});
+
+const plainVehicle = (v) => normaliseVehicleNo(v).replace(/\s/g, '');
+
+/**
+ * Reads a delivery document and checks it against the trip.
+ * `file` = { name, mime, base64 }; `expected` = requirement/booking details (see agent.service.js).
+ * Returns { verdict: 'match'|'mismatch'|'unclear', readable, documentType, extracted, checks[], summary }.
+ * Throws when no LLM is configured or the call fails (the caller stores the error; the admin checks by hand).
+ */
+export async function readDeliveryDocument(file, expected) {
+  if (!isLlmEnabled()) throw new Error('No AI reader configured (OPENROUTER_API_KEY or ANTHROPIC_API_KEY). Check the document by hand.');
+  const want = EXPECTED_FOR(expected);
+  const out = await askLLM(
+    `Delivery document uploaded for trip ${expected.requirementNo}. The trip on record:\n` +
+      DOC_FIELDS.map((f) => `- ${f}: ${want[f] || '(not recorded)'}`).join('\n') +
+      `\nToday is ${expected.today}.\n` +
+      'Read the attached document and check each item against the trip. Use not_found when the document does not show it; ' +
+      'use mismatch only when it clearly shows something different. Our requirement number is internal and is often not on the document.',
+    DOC_SCHEMA,
+    { system: DOC_SYSTEM, maxTokens: 4000, file }
+  );
+
+  // One check per field, in a fixed order, with what we expected next to what was found.
+  const byField = new Map((out.checks || []).map((c) => [c.field, c]));
+  const checks = DOC_FIELDS.map((field) => {
+    const c = byField.get(field) || { found: '', status: 'not_found', note: 'Not reported' };
+    const found = String(c.found || '').trim();
+    return {
+      field,
+      expected: want[field] || '',
+      found: /^(not[_ ]?found|not on (the )?document|none|n\/?a|-)$/i.test(found) ? '' : found,
+      status: c.status,
+      note: String(c.note || ''),
+    };
+  });
+
+  // The vehicle number is compared in code, not left to the model.
+  const vehicle = checks.find((c) => c.field === 'vehicle_no');
+  const foundVehicle = plainVehicle(vehicle.found || out.extracted?.vehicle_no);
+  if (foundVehicle && expected.vehicleNo) {
+    const same = foundVehicle === plainVehicle(expected.vehicleNo);
+    vehicle.status = same ? 'match' : 'mismatch';
+    vehicle.found = normaliseVehicleNo(vehicle.found || out.extracted.vehicle_no);
+    if (!same) vehicle.note = `Document shows ${vehicle.found}, booking is ${expected.vehicleNo}`;
+  }
+
+  const KEY = ['vehicle_no', 'from_place', 'to_place', 'material', 'quantity'];
+  const verdict = !out.readable
+    ? 'unclear'
+    : checks.some((c) => c.status === 'mismatch' && c.field !== 'requirement_no')
+      ? 'mismatch'
+      : checks.find((c) => c.field === 'vehicle_no').status === 'match' &&
+          checks.filter((c) => KEY.includes(c.field) && c.status === 'match').length >= 3 &&
+          checks.find((c) => c.field === 'signature').status === 'match'
+        ? 'match'
+        : 'unclear';
+
+  return {
+    verdict,
+    readable: Boolean(out.readable),
+    documentType: String(out.document_type || ''),
+    extracted: out.extracted || {},
+    checks,
+    summary: String(out.summary || '').slice(0, 600),
+  };
+}
