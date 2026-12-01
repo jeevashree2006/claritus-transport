@@ -1,0 +1,83 @@
+/**
+ * AI agent settings, read from server/.env (already loaded by src/config/env.js).
+ * Kept inside this module so the shared config file doesn't change.
+ *
+ * Every key is optional:
+ *  - without WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID the agent runs in TEST MODE
+ *    (messages are logged and stored, nothing goes to WhatsApp; replies can be simulated on screen)
+ *  - replies are read by an LLM through OPENROUTER_API_KEY (preferred) or ANTHROPIC_API_KEY;
+ *    with neither key they are read with simple built-in rules
+ */
+import '../../config/env.js';
+
+const str = (key, fallback = '') => (process.env[key] || '').trim() || fallback;
+const int = (key, fallback) => {
+  const n = Number(process.env[key]);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+
+export const agentConfig = {
+  whatsapp: {
+    accessToken: str('WHATSAPP_ACCESS_TOKEN'),
+    phoneNumberId: str('WHATSAPP_PHONE_NUMBER_ID'),
+    apiVersion: str('WHATSAPP_API_VERSION', 'v21.0'),
+    countryCode: str('WHATSAPP_COUNTRY_CODE', '91'),
+    templateLanguage: str('WHATSAPP_TEMPLATE_LANGUAGE', 'en'),
+    // Approved templates for messages sent outside WhatsApp's 24-hour reply window.
+    templates: {
+      enquiry: str('WHATSAPP_TEMPLATE_ENQUIRY', 'transport_enquiry'),
+      reminder: str('WHATSAPP_TEMPLATE_REMINDER', 'transport_enquiry_reminder'),
+      trip_request: str('WHATSAPP_TEMPLATE_TRIP_DETAILS', 'transport_trip_details'),
+      pod_request: str('WHATSAPP_TEMPLATE_POD_REQUEST', 'transport_pod_request'),
+    },
+    webhookVerifyToken: str('WHATSAPP_WEBHOOK_VERIFY_TOKEN'),
+    appSecret: str('WHATSAPP_APP_SECRET'),
+  },
+
+  llm: {
+    apiKey: str('ANTHROPIC_API_KEY'),
+    model: str('AGENT_LLM_MODEL', 'claude-opus-5-5'),
+  },
+
+  // OpenRouter (https://openrouter.ai). When OPENROUTER_API_KEY is set it is used instead of ANTHROPIC_API_KEY.
+  openRouter: {
+    apiKey: str('OPENROUTER_API_KEY'),
+    model: str('OPENROUTER_MODEL', 'anthropic/claude-opus-5.5'),
+  },
+
+  // A quote below this (e.g. "56" when they mean ₹56,000) is flagged "Check amount": not ranked,
+  // and the transporter is asked to confirm the full amount.
+  minQuoteAmount: int('AGENT_MIN_QUOTE_AMOUNT', 1000),
+
+  // Quotations are saved automatically (requirement moves to Rate approval) as soon as every
+  // transporter has answered, or this many minutes after the enquiry - whichever comes first.
+  quoteWindowMinutes: int('AGENT_QUOTE_WINDOW_MINUTES', 5),
+
+  minTransporters: int('AGENT_MIN_TRANSPORTERS', 4),
+  maxTransporters: int('AGENT_MAX_TRANSPORTERS', 5),
+  // No reply after this many minutes -> reminder; at most `maxReminders` reminders per transporter.
+  reminderAfterMinutes: int('AGENT_REMINDER_AFTER_MINUTES', 120),
+  // After a rate is approved: no vehicle/driver details after this many minutes -> reminder (same max).
+  tripReminderAfterMinutes: int('AGENT_TRIP_REMINDER_AFTER_MINUTES', 5),
+  maxReminders: int('AGENT_MAX_REMINDERS', 2),
+  workerIntervalSeconds: Math.max(int('AGENT_WORKER_INTERVAL_SECONDS', 5), 2),
+};
+
+export const isWhatsAppTestMode = () => !agentConfig.whatsapp.accessToken || !agentConfig.whatsapp.phoneNumberId;
+/** Which service reads the replies: 'openrouter', 'anthropic', or null (built-in rules). */
+export const llmProvider = () => (agentConfig.openRouter.apiKey ? 'openrouter' : agentConfig.llm.apiKey ? 'anthropic' : null);
+export const isLlmEnabled = () => llmProvider() !== null;
+/** Short name for the screen, e.g. "claude-opus-5.5 via OpenRouter" or "claude-opus-5-5"; null = built-in rules. */
+export const llmShortLabel = () =>
+  llmProvider() === 'openrouter'
+    ? `${agentConfig.openRouter.model.split('/').pop()} via OpenRouter`
+    : llmProvider() === 'anthropic'
+      ? agentConfig.llm.model
+      : null;
+/** e.g. "OpenRouter (anthropic/claude-opus-5.5)" - for logs. */
+export const llmLabel = () =>
+  llmProvider() === 'openrouter'
+    ? `OpenRouter (${agentConfig.openRouter.model})`
+    : llmProvider() === 'anthropic'
+      ? `Claude (${agentConfig.llm.model})`
+      : 'built-in rules';
