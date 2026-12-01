@@ -4,6 +4,7 @@
 import { AppError } from '../../utils/AppError.js';
 import { sendSuccess } from '../../utils/response.js';
 import * as service from './requirements.service.js';
+import { flaggedForApproval } from '../agent/agent.vetting.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -147,6 +148,9 @@ export async function approveRate(req, res) {
   if (!(approvedRate > 0)) errors.approvedRate = 'Enter the final rate';
   if (note && note.length > 300) errors.note = 'Keep the note under 300 characters';
   check(errors);
+  // Transporter check (AI agent): a transporter marked "Check first" needs a written reason.
+  const flagged = await flaggedForApproval(req.params.ref, transporterId);
+  if (flagged && !note) check({ note: `${flagged.name} is marked "Check first" by the transporter check. Give a reason for approving.` });
   const requirement = await service.approveRate(req.params.ref, { transporterId, approvedRate, note }, req.user.id);
   return respond(res, requirement, 'Rate approved.');
 }

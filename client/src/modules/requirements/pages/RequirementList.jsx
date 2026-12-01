@@ -56,7 +56,9 @@ const COLUMNS = [
     render: (r) =>
       r.lastUpdate ? (
         <span className="req-cell-wrap">
-          {r.lastUpdate.message}
+          <span className="req-cell-clamp" title={r.lastUpdate.message}>
+            {r.lastUpdate.message}
+          </span>
           <span className="req-cell-sub">{formatDateTime(r.lastUpdate.at)}</span>
         </span>
       ) : (

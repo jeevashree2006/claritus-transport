@@ -7,16 +7,28 @@ import { Alert, Button, Input } from '../../../../components/ui-kit';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
 import { formatMoney } from '../../utils/format';
+import DeliveryDocuments from '../../../agent/DeliveryDocuments';
+import { podInfo } from '../../../agent/useAgentDelivery';
 import './StageForms.css';
 
 export default function DeliveryForm({ requirement, onSaved }) {
   const rate = requirement.rateApproval.approvedRate;
-  const [values, setValues] = useState({ podNumber: '', damageAmount: '', damageNote: '' });
+  const [typed, setTyped] = useState({}); // what the admin typed; POD number / remarks otherwise come from the verified document
+  const [agentView, setAgentView] = useState(null); // loaded by the document upload section
+  const pod = podInfo(agentView);
+  const [agentError, setAgentError] = useState(''); // the POD upload section couldn't load
+  const [paperPod, setPaperPod] = useState(false); // POD checked outside the app (paper copy)
+  const canVerify = pod.verified || paperPod || Boolean(agentError);
+  const values = {
+    podNumber: typed.podNumber ?? pod.podNumber,
+    damageAmount: typed.damageAmount ?? '',
+    damageNote: typed.damageNote ?? pod.damageRemarks,
+  };
   const { submitting, error, fieldErrors, setFieldErrors, submit } = useStageSubmit(onSaved);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setValues((prev) => ({ ...prev, [name]: value }));
+    setTyped((prev) => ({ ...prev, [name]: value }));
     if (fieldErrors[name]) setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
   };
 
@@ -29,11 +41,14 @@ export default function DeliveryForm({ requirement, onSaved }) {
     else if (damage >= rate) errors.damageAmount = `Must be less than the freight, ${formatMoney(rate)}`;
     if (damage > 0 && !values.damageNote.trim()) errors.damageNote = 'Describe the damage or shortage';
     if (Object.keys(errors).length) return setFieldErrors(errors);
+    // A paper-checked POD is noted with the delivery so the history shows how it was verified.
+    const paperNote = !pod.verified ? 'POD checked on paper (not uploaded)' : '';
+    const damageNote = [values.damageNote.trim(), paperNote].filter(Boolean).join(' · ');
     return submit(() =>
       requirementsService.recordDelivery(requirement.requirementNo, {
         podNumber: values.podNumber.trim(),
         damageAmount: damage,
-        damageNote: values.damageNote.trim(),
+        damageNote: damageNote.slice(0, 300),
       })
     );
   };
@@ -44,6 +59,34 @@ export default function DeliveryForm({ requirement, onSaved }) {
         Record the signed and stamped received copy and any damage or shortage. Damage is deducted from the payment.
       </p>
       {error && <Alert tone="danger">{error}</Alert>}
+      <DeliveryDocuments
+        requirementNo={requirement.requirementNo}
+        onViewChange={setAgentView}
+        onLoadError={setAgentError}
+      />
+      {agentError && !pod.verified && (
+        <Alert tone="warning" title="POD upload isn’t available right now">
+          You can still record the delivery from the paper POD below.
+        </Alert>
+      )}
+      {!agentError && pod.loaded && !pod.verified && !paperPod && (
+        <Alert tone="warning" title="Upload and verify the POD first">
+          {pod.uploaded
+            ? 'Check the uploaded document above and mark it verified, or tick the box below if you checked a paper copy.'
+            : 'Upload the signed received copy above, check it and mark it verified, or tick the box below if you checked a paper copy.'}
+        </Alert>
+      )}
+      {!pod.verified && !agentError && (
+        <label className="stage-form__check">
+          <input
+            type="checkbox"
+            checked={paperPod}
+            onChange={(e) => setPaperPod(e.target.checked)}
+            disabled={submitting}
+          />
+          I checked the signed POD outside the app (paper copy)
+        </label>
+      )}
 
       <Input
         label="POD number"
@@ -54,6 +97,7 @@ export default function DeliveryForm({ requirement, onSaved }) {
         value={values.podNumber}
         onChange={handleChange}
         error={fieldErrors.podNumber}
+        hint={!typed.podNumber && pod.podNumber ? 'Read from the uploaded document' : undefined}
         disabled={submitting}
       />
       <div className="stage-form__grid">
@@ -84,7 +128,7 @@ export default function DeliveryForm({ requirement, onSaved }) {
       </div>
 
       <div className="stage-form__actions">
-        <Button type="submit" icon={FileCheck2} loading={submitting}>
+        <Button type="submit" icon={FileCheck2} loading={submitting} disabled={!canVerify}>
           Verify POD
         </Button>
       </div>

@@ -7,6 +7,7 @@ import { Alert, Button, Input } from '../../../../components/ui-kit';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
 import { formatMoney } from '../../utils/format';
+import useAgentTripDetails, { tripFieldHint } from '../../../agent/useAgentTripDetails';
 import './StageForms.css';
 
 const VEHICLE_NO_RE = /^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{1,4}$/;
@@ -14,12 +15,17 @@ const MOBILE_RE = /^[6-9]\d{9}$/;
 
 export default function BookingForm({ requirement, onSaved }) {
   const approval = requirement.rateApproval;
-  const [values, setValues] = useState({ vehicleNo: '', driverName: '', driverMobile: '', expectedReportingAt: '' });
+  const [typed, setTyped] = useState({}); // what the admin typed; other fields show the WhatsApp details
+  const trip = useAgentTripDetails(requirement.requirementNo);
+  const values = ['vehicleNo', 'driverName', 'driverMobile', 'expectedReportingAt'].reduce(
+    (all, name) => ({ ...all, [name]: typed[name] ?? trip[name] }),
+    {}
+  );
   const { submitting, error, fieldErrors, setFieldErrors, submit } = useStageSubmit(onSaved);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setValues((prev) => ({ ...prev, [name]: value }));
+    setTyped((prev) => ({ ...prev, [name]: value }));
     if (fieldErrors[name]) setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
   };
 
@@ -59,6 +65,7 @@ export default function BookingForm({ requirement, onSaved }) {
           value={values.vehicleNo}
           onChange={handleChange}
           error={fieldErrors.vehicleNo}
+          hint={tripFieldHint(trip, 'vehicleNo')}
           disabled={submitting}
         />
         <Input
@@ -69,6 +76,7 @@ export default function BookingForm({ requirement, onSaved }) {
           value={values.expectedReportingAt}
           onChange={handleChange}
           error={fieldErrors.expectedReportingAt}
+          hint={tripFieldHint(trip, 'expectedReportingAt')}
           disabled={submitting}
         />
         <Input
@@ -79,6 +87,7 @@ export default function BookingForm({ requirement, onSaved }) {
           value={values.driverName}
           onChange={handleChange}
           error={fieldErrors.driverName}
+          hint={tripFieldHint(trip, 'driverName')}
           disabled={submitting}
         />
         <Input
@@ -91,6 +100,7 @@ export default function BookingForm({ requirement, onSaved }) {
           value={values.driverMobile}
           onChange={handleChange}
           error={fieldErrors.driverMobile}
+          hint={tripFieldHint(trip, 'driverMobile')}
           disabled={submitting}
         />
       </div>

@@ -8,6 +8,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import { env, isProduction } from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import agentRoutes, { mountAgent } from './modules/agent/agent.routes.js';
 import auditLogRoutes from './modules/audit-logs/audit-logs.routes.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import dashboardRoutes from './modules/dashboard/dashboard.routes.js';
@@ -22,6 +23,7 @@ const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({ origin: env.clientUrl }));
+mountAgent(app); // AI agent: WhatsApp webhook (needs the raw body, so before express.json) + background worker
 app.use(express.json({ limit: '1mb' }));
 app.use(morgan(isProduction ? 'combined' : 'dev'));
 
@@ -34,6 +36,7 @@ app.use('/api/audit-logs', auditLogRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/success-rate', successRateRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/agent', agentRoutes);
 
 // ---- Errors (keep last) ---------------------------------------------------
 app.use(notFound);

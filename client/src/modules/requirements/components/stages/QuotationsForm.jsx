@@ -6,11 +6,14 @@ import { IndianRupee, Save } from 'lucide-react';
 import { Alert, Button, Input } from '../../../../components/ui-kit';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
+import useAgentQuotes, { agentQuoteHint, agentQuoteValue } from '../../../agent/useAgentQuotes';
 import './StageForms.css';
 
 export default function QuotationsForm({ requirement, onSaved }) {
   const asked = requirement.enquiry?.transporters || [];
   const [amounts, setAmounts] = useState({});
+  const agentQuotes = useAgentQuotes(requirement.requirementNo); // quotes the AI agent read from WhatsApp
+  const valueFor = (t) => amounts[t.id] ?? agentQuoteValue(agentQuotes[t.id]);
   const { submitting, error, setError, fieldErrors, setFieldErrors, submit } = useStageSubmit(onSaved);
 
   const handleChange = (id, value) => {
@@ -23,7 +26,7 @@ export default function QuotationsForm({ requirement, onSaved }) {
     const errors = {};
     const quotes = [];
     asked.forEach((t) => {
-      const raw = amounts[t.id];
+      const raw = valueFor(t);
       if (raw === undefined || raw === '') return;
       if (!(Number(raw) > 0)) errors[`q_${t.id}`] = 'Enter a valid amount';
       else quotes.push({ transporterId: t.id, amount: Number(raw) });
@@ -55,10 +58,10 @@ export default function QuotationsForm({ requirement, onSaved }) {
             inputMode="numeric"
             icon={IndianRupee}
             placeholder="Amount in ₹"
-            value={amounts[t.id] ?? ''}
+            value={valueFor(t)}
             onChange={(e) => handleChange(t.id, e.target.value)}
             error={fieldErrors[`q_${t.id}`]}
-            hint={t.city}
+            hint={agentQuoteHint(agentQuotes[t.id], t.city)}
             disabled={submitting}
           />
         ))}

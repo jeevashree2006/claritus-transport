@@ -9,6 +9,7 @@ import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
 import { formatMoney } from '../../utils/format';
 import Settlement from './Settlement';
+import FinalApproval from '../../../agent/FinalApproval';
 import './StageForms.css';
 
 const UTR_RE = /^[A-Z0-9]{10,22}$/;
@@ -17,6 +18,10 @@ export default function PaymentForm({ requirement, onSaved }) {
   const { settlement } = requirement;
   const [amount, setAmount] = useState(String(settlement.payable));
   const [utr, setUtr] = useState('');
+  const [final, setFinal] = useState(null); // final approval (transporter details + POD), given before paying
+  const [finalError, setFinalError] = useState(''); // the final approval section couldn't load
+  // Paying needs the final approval; if that section can't load, payment isn't blocked for good.
+  const canPay = Boolean(final?.approval) || Boolean(finalError);
   const { submitting, error, fieldErrors, setFieldErrors, submit } = useStageSubmit(onSaved);
 
   const handleSubmit = (event) => {
@@ -32,6 +37,12 @@ export default function PaymentForm({ requirement, onSaved }) {
   return (
     <form className="stage-form" onSubmit={handleSubmit} noValidate>
       <Settlement requirement={requirement} />
+      <FinalApproval requirementNo={requirement.requirementNo} onChange={setFinal} onLoadError={setFinalError} />
+      {finalError && !final?.approval && (
+        <Alert tone="warning" title="Final approval isn’t available right now">
+          Check the transporter’s bank details and the POD yourself before paying.
+        </Alert>
+      )}
       {error && <Alert tone="danger">{error}</Alert>}
 
       <div className="stage-form__grid">
@@ -66,7 +77,7 @@ export default function PaymentForm({ requirement, onSaved }) {
       </div>
 
       <div className="stage-form__actions">
-        <Button type="submit" icon={Banknote} loading={submitting}>
+        <Button type="submit" icon={Banknote} loading={submitting} disabled={!canPay}>
           Record payment and close trip
         </Button>
       </div>

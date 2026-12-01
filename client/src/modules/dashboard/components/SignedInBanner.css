@@ -1,0 +1,128 @@
+/* Welcome card under the dashboard title. Theme variables only. */
+.signed-in {
+  --tone: var(--color-primary);
+  --tone-soft: var(--color-primary-soft);
+  --tone-strong: var(--color-primary-hover);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: 132px;
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--color-border));
+  border-radius: var(--radius-lg);
+  background: linear-gradient(110deg, var(--tone-soft) 0%, color-mix(in srgb, var(--tone-soft) 40%, var(--color-surface)) 55%, var(--color-surface) 100%);
+  box-shadow: var(--shadow-sm);
+}
+
+.signed-in--md {
+  --tone: var(--color-success);
+  --tone-soft: var(--color-success-soft);
+  --tone-strong: var(--color-success-strong);
+}
+
+/* Large faded role icon on the right, for depth. */
+.signed-in__watermark {
+  position: absolute;
+  z-index: -1;
+  right: -24px;
+  bottom: -40px;
+  width: 200px;
+  height: 200px;
+  color: var(--tone);
+  opacity: 0.07;
+  pointer-events: none;
+}
+
+.signed-in__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, var(--tone) 0%, var(--tone-strong) 100%);
+  color: #fff;
+  box-shadow: 0 10px 20px -10px color-mix(in srgb, var(--tone) 80%, transparent);
+}
+
+.signed-in__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.signed-in__badge {
+  padding: 3px 12px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--tone) 14%, var(--color-surface));
+  color: var(--tone-strong);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.02em;
+}
+
+.signed-in__hello {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: var(--font-weight-bold);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+
+.signed-in__role {
+  max-width: 640px;
+  font-size: var(--font-size-md);
+  color: var(--color-text-muted);
+}
+
+.signed-in__date {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  align-self: flex-start;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+  border: 1px solid var(--color-border);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .signed-in {
+    flex-wrap: wrap;
+    padding: var(--space-5);
+  }
+  .signed-in__date {
+    order: -1;
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 600px) {
+  .signed-in {
+    gap: var(--space-3);
+  }
+  .signed-in__icon {
+    width: 48px;
+    height: 48px;
+  }
+  .signed-in__hello {
+    font-size: 1.35rem;
+  }
+  .signed-in__role {
+    font-size: var(--font-size-sm);
+  }
+}
