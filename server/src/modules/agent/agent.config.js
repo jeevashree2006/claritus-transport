@@ -48,6 +48,13 @@ export const agentConfig = {
     model: str('OPENROUTER_MODEL', 'anthropic/claude-opus-5.5'),
   },
 
+  // Questions the agent can't answer from the enquiry's details are sent to this person.
+  // DUMMY number for now - set AGENT_MANAGER_MOBILE in server/.env to the real one.
+  manager: {
+    name: str('AGENT_MANAGER_NAME', 'our transport manager'),
+    mobile: str('AGENT_MANAGER_MOBILE', '+91 90000 00000'),
+  },
+
   // A quote below this (e.g. "56" when they mean ₹56,000) is flagged "Check amount": not ranked,
   // and the transporter is asked to confirm the full amount.
   minQuoteAmount: int('AGENT_MIN_QUOTE_AMOUNT', 1000),

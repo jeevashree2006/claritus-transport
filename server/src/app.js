@@ -9,6 +9,7 @@ import morgan from 'morgan';
 import { env, isProduction } from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import agentRoutes, { mountAgent } from './modules/agent/agent.routes.js';
+import agentWorkflowRoutes from './modules/agent-workflow/agent-workflow.routes.js';
 import auditLogRoutes from './modules/audit-logs/audit-logs.routes.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import dashboardRoutes from './modules/dashboard/dashboard.routes.js';
@@ -37,6 +38,7 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/success-rate', successRateRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/agent', agentRoutes);
+app.use('/api/agent-workflow', agentWorkflowRoutes);
 
 // ---- Errors (keep last) ---------------------------------------------------
 app.use(notFound);
