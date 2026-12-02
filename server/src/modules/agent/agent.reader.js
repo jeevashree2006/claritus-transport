@@ -214,6 +214,15 @@ export function normaliseMobile(raw) {
 }
 
 /** Rule-based reader for vehicle and driver details. */
+// Words that show a comma-separated part is not a driver's name (time, replies, vehicle words).
+const NOT_A_NAME = new Set(
+  ('today tomorrow tonight evening morning night afternoon noon pm am hrs hours mins min at by on ' +
+    'ok okay k thanks thank thx you yes no sir madam mam anna bro hi hello sure done noted fine ' +
+    'vehicle lorry truck tempo driver name mobile mob phone number no reporting report loading load ' +
+    'unloading ready available reach reached will coming come sent send details detail time date the and')
+    .split(' ')
+);
+
 export function ruleTripDetails(text) {
   // Messages are joined with line breaks, oldest first: nothing is read across a line break,
   // and when a value appears more than once the latest one wins (a correction).
@@ -221,9 +230,23 @@ export function ruleTripDetails(text) {
   const last = (arr) => (arr.length ? arr[arr.length - 1] : '');
 
   const mobiles = [...clean.replace(/(\d)[ \t-](?=\d)/g, '$1').matchAll(/(?:\+?91)?[6-9]\d{9}\b/g)].map((m) => normaliseMobile(m[0]));
-  const names = [...clean.matchAll(/(?:driver(?:[ \t]*name)?|name)[ \t]*(?:is|[:\-=])?[ \t]*([A-Za-z][A-Za-z.]*(?:[ \t]+[A-Za-z][A-Za-z.]*){0,3})/gi)]
-    .map((m) => m[1].replace(/[ \t]+(mobile|mob|phone|ph|no|number|vehicle|lorry|truck|and)\b.*$/i, '').trim())
-    .filter((n) => n.length >= 2 && !/^(mobile|mob|phone|ph|no|number|vehicle|details?)$/i.test(n));
+  const labelled = (line) =>
+    [...line.matchAll(/(?:driver(?:[ \t]*name)?|name)[ \t]*(?:is|[:\-=])?[ \t]*([A-Za-z][A-Za-z.]*(?:[ \t]+[A-Za-z][A-Za-z.]*){0,3})/gi)]
+      .map((m) => m[1].replace(/[ \t]+(mobile|mob|phone|ph|no|number|vehicle|lorry|truck|and)\b.*$/i, '').trim())
+      .filter((n) => n.length >= 2 && !/^(mobile|mob|phone|ph|no|number|vehicle|details?)$/i.test(n));
+  // A plain name with no label: "TN88Y2369, velu, 9360497775" or a message that is just "Velu".
+  const plain = (line) =>
+    line
+      .split(/[,;|\/]+/)
+      .map((p) => p.trim())
+      .filter((p) => /^[A-Za-z][A-Za-z.]*(?:\s+[A-Za-z][A-Za-z.]*){0,2}$/.test(p) && p.replace(/\./g, '').length >= 2)
+      .filter((p) => !p.split(/\s+/).some((w) => NOT_A_NAME.has(w.toLowerCase().replace(/\./g, ''))))
+      .filter((p) => !normaliseVehicleNo(p));
+  // Per message, oldest first, so a later name (a correction) wins.
+  const names = clean.split('\n').flatMap((line) => {
+    const found = labelled(line);
+    return found.length ? found : plain(line);
+  });
   const withoutPhones = clean.replace(/(?:\+?91[ \t-]?)?[6-9]\d{4}[ \t-]?\d{5}\b/g, ' ');
   const vehicles = withoutPhones.split('\n').map(normaliseVehicleNo).filter(Boolean);
   return {
@@ -391,4 +414,62 @@ export async function readDeliveryDocument(file, expected) {
     checks,
     summary: String(out.summary || '').slice(0, 600),
   };
+}
+
+/* ------------------------------------------------------------------ questions from transporters */
+
+const QUESTION_SCHEMA = {
+  type: 'object',
+  properties: {
+    kind: {
+      type: 'string',
+      enum: ['question', 'rate', 'vehicle_details', 'decline', 'acknowledgement', 'other'],
+      description:
+        'question = asks for information or makes a request (with or without a question mark); rate = only gives a price; vehicle_details = vehicle number / driver; decline = no vehicle; acknowledgement = ok / thanks',
+    },
+    answer: {
+      type: 'string',
+      description: 'For a question whose answer is fully in the Facts: the WhatsApp reply. Otherwise an empty string.',
+    },
+  },
+  required: ['kind', 'answer'],
+  additionalProperties: false,
+};
+
+const QUESTION_SYSTEM = `You are the WhatsApp assistant of Claritas, a company that books trucks from Indian road
+transporters. A transporter wrote to us. Messages are short and informal and may mix English with Tamil, Hindi,
+Kannada or Telugu words written in English letters.
+Answer ONLY from the Facts you are given. Never guess or invent anything. Never negotiate, accept, reject or promise
+rates, payments, advances, approvals, bookings, dates or times that are not in the Facts. If the Facts don't fully
+answer the question, leave answer empty.
+When you can answer: reply politely in at most two short sentences, in the same language style the transporter used
+(plain English if unsure). Don't greet at length and don't sign off.`;
+
+const QUESTION_RE =
+  /\?|^\s*(when|where|what|how|why|who|which|can|could|is|are|do|does|did|will|shall|any|enna|eppo|eppadi|enga|evlo|kab|kya|kaise|kitna|kahan|kaha|yaavaga|elli)\b/i;
+
+/**
+ * Is this message a question, and can it be answered from `facts` (plain text lines about the enquiry)?
+ * Returns { isQuestion, canAnswer, answer, source }. Without an LLM, questions are detected with simple
+ * rules and never answered (they go to the manager).
+ */
+export async function answerQuestion(message, facts) {
+  const text = String(message || '').trim();
+  const byRules = () => ({ isQuestion: QUESTION_RE.test(text), canAnswer: false, answer: '', source: 'rules' });
+  if (!text) return { isQuestion: false, canAnswer: false, answer: '', source: 'rules' };
+  if (!isLlmEnabled()) return byRules();
+  try {
+    const out = await askLLM(
+      `Facts:\n${facts}\n\nThe transporter's latest WhatsApp message:\n"""\n${text}\n"""`,
+      QUESTION_SCHEMA,
+      { system: QUESTION_SYSTEM, maxTokens: 2000 }
+    );
+    // The rules also count: a message with '?' or starting with when/what/enna/kab... is a question either way.
+    const isQuestion = out.kind === 'question' || QUESTION_RE.test(text);
+    const answer = isQuestion ? String(out.answer || '').trim().slice(0, 600) : '';
+    return { isQuestion, canAnswer: answer.length > 0, answer, source: 'llm' };
+  } catch (error) {
+    console.warn(`[agent:llm] Falling back to rules for a question: ${error.message}`);
+    return byRules();
+  }
 }

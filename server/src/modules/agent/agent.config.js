@@ -23,8 +23,11 @@ export const agentConfig = {
     apiVersion: str('WHATSAPP_API_VERSION', 'v21.0'),
     countryCode: str('WHATSAPP_COUNTRY_CODE', '91'),
     templateLanguage: str('WHATSAPP_TEMPLATE_LANGUAGE', 'en'),
-    // Approved templates for messages sent outside WhatsApp's 24-hour reply window.
+    // Approved templates for messages sent outside WhatsApp's 24-hour reply window. Each template is
+    // registered in Meta in Tamil (ta) and English (en) under the same name, with the same quick-reply
+    // buttons as the chat sends (see docs/whatsapp-templates.md). `language` is the bilingual first question.
     templates: {
+      language: str('WHATSAPP_TEMPLATE_LANGUAGE_SELECT', 'transport_language_select'),
       enquiry: str('WHATSAPP_TEMPLATE_ENQUIRY', 'transport_enquiry'),
       reminder: str('WHATSAPP_TEMPLATE_REMINDER', 'transport_enquiry_reminder'),
       trip_request: str('WHATSAPP_TEMPLATE_TRIP_DETAILS', 'transport_trip_details'),
@@ -43,6 +46,13 @@ export const agentConfig = {
   openRouter: {
     apiKey: str('OPENROUTER_API_KEY'),
     model: str('OPENROUTER_MODEL', 'anthropic/claude-opus-5.5'),
+  },
+
+  // Questions the agent can't answer from the enquiry's details are sent to this person.
+  // DUMMY number for now - set AGENT_MANAGER_MOBILE in server/.env to the real one.
+  manager: {
+    name: str('AGENT_MANAGER_NAME', 'our transport manager'),
+    mobile: str('AGENT_MANAGER_MOBILE', '+91 90000 00000'),
   },
 
   // A quote below this (e.g. "56" when they mean ₹56,000) is flagged "Check amount": not ranked,

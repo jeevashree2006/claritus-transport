@@ -74,7 +74,7 @@ function validateList(def, raw) {
 function validateText(def, raw) {
   if (typeof raw !== 'string') return { error: 'Enter a value' };
   const value = raw.trim();
-  if (!value) return { error: 'Enter a value' };
+  if (!value && !def.allowEmpty) return { error: 'Enter a value' };
   if (def.maxLength && value.length > def.maxLength) return { error: `Keep it under ${def.maxLength} characters` };
   return { value };
 }

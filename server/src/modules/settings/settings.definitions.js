@@ -20,7 +20,7 @@
  *   select      options [{ value, label }]
  *   multi       options [{ value, label }], minItems        value: array of option values
  *   list        maxItems, maxLength                         value: array of lines (one per line)
- *   text        maxLength                                   value: string
+ *   text        maxLength, allowEmpty                       value: string
  *   checklist   groups [{ label, items: [{ value, label }] }]  value: array of ticked item values
  *   fields      fields [{ key, label, type: number|boolean, summary, ... }]  value: { [key]: v }
  *   groups      groups [{ key, label, fields: [...] }]      value: { [groupKey]: { [key]: v } }
@@ -46,6 +46,11 @@ export const SECTIONS = Object.freeze([
     key: 'vetting',
     title: 'Transporter check',
     description: 'When the transporter check on the quotations flags something. It only shows facts; it never rejects a transporter.',
+  },
+  {
+    key: 'whatsapp',
+    title: 'WhatsApp chat',
+    description: 'Who transporters are told to call when the AI agent can’t answer their question on WhatsApp.',
   },
 ]);
 
@@ -195,6 +200,31 @@ export const SETTINGS = Object.freeze([
     min: 1,
     max: 36,
     default: 4,
+  },
+
+  // ---- WhatsApp chat (AI agent) -------------------------------------------
+  {
+    key: 'whatsapp.managerName',
+    section: 'whatsapp',
+    label: 'Name transporters are told to call',
+    help: 'Shown on WhatsApp when a transporter asks something the AI agent can’t answer, or taps “Call me”. For example: Ravi (transport manager).',
+    frd: 'FR-AG (WhatsApp chat)',
+    usedBy: 'AI agent: WhatsApp replies to questions and “Call me”',
+    type: 'text',
+    maxLength: 60,
+    default: 'Transport manager',
+  },
+  {
+    key: 'whatsapp.managerPhone',
+    section: 'whatsapp',
+    label: 'Phone number transporters are told to call',
+    help: 'Mobile number with or without +91. When it is empty, AGENT_MANAGER_MOBILE from the server settings file is used; with neither, transporters are told “our team will call you”.',
+    frd: 'FR-AG (WhatsApp chat)',
+    usedBy: 'AI agent: WhatsApp replies to questions and “Call me”',
+    type: 'text',
+    maxLength: 20,
+    allowEmpty: true,
+    default: '',
   },
 ]);
 

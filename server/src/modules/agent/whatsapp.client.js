@@ -58,53 +58,109 @@ async function post(payload) {
   return id;
 }
 
+/** Cuts a button or list title to WhatsApp's limit, counting characters (Tamil vowel signs count too). */
+const fit = (s, max) => {
+  const chars = [...String(s || '')];
+  return chars.length <= max ? chars.join('') : chars.slice(0, max).join('').trim();
+};
+
 /**
- * Sends one message. Free text is used when the transporter wrote to us in the last 24 hours;
- * otherwise (or when Meta says the window has closed) the approved template is used.
- * Returns { id, testMode, usedTemplate }.
+ * The chat message itself: reply buttons (max 3), a list (max 10 rows), or plain text.
+ * `interactive` is { buttons: [{ id, title }] } or { list: { button, title, rows: [{ id, title, description }] } }.
  */
-export async function sendMessage({ to, body, kind, templateParams, withinWindow }) {
+export function chatPayload(body, interactive) {
+  const text = String(body || '');
+  if (interactive?.buttons?.length) {
+    return {
+      type: 'interactive',
+      interactive: {
+        type: 'button',
+        body: { text: text.slice(0, 1024) },
+        action: {
+          buttons: interactive.buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: String(b.id).slice(0, 256), title: fit(b.title, 20) } })),
+        },
+      },
+    };
+  }
+  if (interactive?.list?.rows?.length) {
+    const { list } = interactive;
+    return {
+      type: 'interactive',
+      interactive: {
+        type: 'list',
+        body: { text: text.slice(0, 4096) },
+        action: {
+          button: fit(list.button, 20),
+          sections: [
+            {
+              title: fit(list.title || list.button, 24),
+              rows: list.rows.slice(0, 10).map((r) => ({
+                id: String(r.id).slice(0, 200),
+                title: fit(r.title, 24),
+                ...(r.description ? { description: fit(r.description, 72) } : {}),
+              })),
+            },
+          ],
+        },
+      },
+    };
+  }
+  return { type: 'text', text: { preview_url: false, body: text } };
+}
+
+/**
+ * Sends one message. Inside the 24-hour window (the transporter wrote to us recently) it goes as a chat
+ * message with its buttons or list; otherwise (or when Meta says the window has closed) as the approved
+ * template `templateKind` in the transporter's language (`lang`: 'ta' | 'en').
+ * Returns { id, testMode, usedTemplate, unconfirmed? }.
+ */
+export async function sendMessage({ to, body, kind, templateKind = kind, templateParams, withinWindow, interactive = null, lang = 'en' }) {
   const number = toWhatsAppNumber(to);
   if (!/^\d{11,15}$/.test(number)) throw new WhatsAppError(`"${to}" is not a valid WhatsApp number.`);
 
   if (isWhatsAppTestMode()) {
-    console.log(`[agent:whatsapp:test] to ${number} (${kind})\n  ${body.replace(/\n/g, '\n  ')}`);
+    const choices = (interactive?.buttons || interactive?.list?.rows || []).map((b) => `[${b.title}]`).join(' ');
+    console.log(`[agent:whatsapp:test] to ${number} (${kind}, ${lang})\n  ${body.replace(/\n/g, '\n  ')}${choices ? `\n  ${choices}` : ''}`);
     return { id: `test-${crypto.randomUUID()}`, testMode: true, usedTemplate: false };
   }
 
-  const template = agentConfig.whatsapp.templates[kind];
+  const template = templateKind ? agentConfig.whatsapp.templates[templateKind] : null;
+  // The bilingual language question is registered in English; everything else in the transporter's language.
+  const templateLanguage = templateKind === 'language' || lang !== 'ta' ? agentConfig.whatsapp.templateLanguage : 'ta';
+  const hasTemplate = Boolean(template && templateParams);
   const sendTemplate = () =>
     post({
       to: number,
       type: 'template',
       template: {
         name: template,
-        language: { code: agentConfig.whatsapp.templateLanguage },
-        components: [
-          { type: 'body', parameters: (templateParams || []).map((text) => ({ type: 'text', text: String(text) })) },
-        ],
+        language: { code: templateLanguage },
+        components: templateParams.length
+          ? [{ type: 'body', parameters: templateParams.map((text) => ({ type: 'text', text: String(text) })) }]
+          : [],
       },
     });
+  const sendChat = () => post({ to: number, ...chatPayload(body, interactive) });
 
-  if (withinWindow || !template || !templateParams) {
+  if (withinWindow || !hasTemplate) {
     try {
-      const id = await post({ to: number, type: 'text', text: { preview_url: false, body } });
+      const id = await sendChat();
       return { id, testMode: false, usedTemplate: false };
     } catch (error) {
-      if (!(error instanceof WhatsAppError) || !NEEDS_TEMPLATE.has(error.code) || !template || !templateParams) throw error;
+      if (!(error instanceof WhatsAppError) || !NEEDS_TEMPLATE.has(error.code) || !hasTemplate) throw error;
     }
   }
   try {
     const id = await sendTemplate();
     return { id, testMode: false, usedTemplate: true };
   } catch (error) {
-    // Template not created/approved yet (132001): send plain text instead. It is delivered when the
+    // Template not created/approved yet (132001): send the chat message instead. It is delivered when the
     // transporter wrote to the business number in the last 24 hours (the app may not know that while
     // the webhook isn't connected); otherwise Meta reports the failure later on the webhook.
     if (!(error instanceof WhatsAppError) || error.code !== TEMPLATE_MISSING) throw error;
-    console.warn(`[agent:whatsapp] Template "${template}" is not available yet; sending ${kind} as plain text.`);
-    const id = await post({ to: number, type: 'text', text: { preview_url: false, body } });
-    // Meta accepts the text even when it can't be delivered; only the webhook says whether it arrived.
+    console.warn(`[agent:whatsapp] Template "${template}" (${templateLanguage}) is not available yet; sending ${kind} as a chat message.`);
+    const id = await sendChat();
+    // Meta accepts the message even when it can't be delivered; only the webhook says whether it arrived.
     return { id, testMode: false, usedTemplate: false, unconfirmed: true };
   }
 }

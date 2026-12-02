@@ -1,0 +1,555 @@
+/**
+ * The WhatsApp conversation with a transporter: language first, then one short question at a time
+ * with buttons under it (agent.messages.js). Typing still works everywhere: free text is read by the
+ * LLM or the built-in rules (agent.reader.js), and questions are answered from the trip details or
+ * passed to the manager whose number is set in Settings > WhatsApp chat (agent.answer.js).
+ *
+ * Conversation steps (agent_contacts.step)
+ *   quote:         language -> enquiry -> rate | rate_typing | confirm_amount -> done
+ *   trip_details:  vehicle -> driver | driver_details -> time | time_typing -> confirm -> done
+ *
+ * Stage changes still go through the Requirements module's functions (via agent.service.js), so the
+ * stage tables and history stay exactly as the manual flow fills them.
+ */
+import { pool } from '../../config/db.js';
+import { STAGE } from '../requirements/requirements.stages.js';
+import { getSetting } from '../settings/settings.service.js';
+import { agentConfig } from './agent.config.js';
+import { answerQuestion, looksLikeQuestion, tripFacts } from './agent.answer.js';
+import { DEFAULT_LANG, LANGS, choicesOf, greetName, isoDate, money, plain, say } from './agent.messages.js';
+import { normaliseMobile, readQuote, readTripDetails } from './agent.reader.js';
+import * as svc from './agent.service.js';
+
+const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+const pad2 = (n) => String(n).padStart(2, '0');
+
+/* ------------------------------------------------------------------ small helpers */
+
+async function transporterRow(id, db = pool) {
+  const [[t]] = await db.query('SELECT id, name, contact_person, mobile, whatsapp FROM transporters WHERE id = ?', [id]);
+  return t || null;
+}
+
+async function contactRow(id) {
+  const [[c]] = await pool.query('SELECT * FROM agent_contacts WHERE id = ?', [id]);
+  return c || null;
+}
+
+const setStep = (contactId, step) => pool.query('UPDATE agent_contacts SET step = ?, last_asked_at = NOW() WHERE id = ?', [step, contactId]);
+
+/** The language a transporter chose; DEFAULT_LANG when they never did. */
+export async function langOf(transporterId, db = pool) {
+  const [[p]] = await db.query('SELECT language FROM agent_transporter_prefs WHERE transporter_id = ?', [transporterId]);
+  return p?.language || DEFAULT_LANG;
+}
+
+async function setLang(transporterId, lang) {
+  await pool.query(
+    `INSERT INTO agent_transporter_prefs (transporter_id, language, chosen_at) VALUES (?, ?, NOW())
+     ON DUPLICATE KEY UPDATE language = VALUES(language), chosen_at = NOW()`,
+    [transporterId, lang]
+  );
+}
+
+/** Tamil letters in the text -> Tamil, otherwise English. */
+const detectLang = (text) => (/[஀-௿]/.test(String(text)) ? 'ta' : 'en');
+
+/** Everything the transporter typed in this conversation (button taps left out), oldest first. */
+async function freeText(contactId) {
+  const [rows] = await pool.query("SELECT body FROM agent_messages WHERE contact_id = ? AND direction = 'in' AND kind = 'reply' ORDER BY id", [
+    contactId,
+  ]);
+  return rows.map((m) => m.body).join('\n');
+}
+
+/** Queues one message from agent.messages.js. `lang: null` = bilingual (the language question). */
+async function send(db, { c = null, r, t, key, lang, args = [], kind = 'follow_up' }) {
+  await svc.queueMessage(db, {
+    contactId: c?.id ?? null,
+    requirementId: r.id,
+    transporterId: t.id,
+    kind,
+    phone: t.whatsapp,
+    text: say(key, lang || DEFAULT_LANG, ...args),
+    lang,
+  });
+}
+
+/** For agent.service.js: one message in the transporter's own language. */
+export async function notify(db, { contactId = null, r, transporterId, key, kind = 'ack', args = [] }) {
+  const t = await transporterRow(transporterId, db);
+  if (!t?.whatsapp) return;
+  await send(db, { c: contactId ? { id: contactId } : null, r, t, key, lang: await langOf(t.id, db), args, kind });
+}
+
+const SETTINGS_DEFAULT_NAME = 'Transport manager'; // default of whatsapp.managerName
+const ENV_DUMMY_MOBILE = '9000000000'; // placeholder in .env.example (+91 90000 00000): never sent to anyone
+
+/**
+ * Who transporters are told to call. One contact, in this order:
+ *  1. Settings > WhatsApp chat (name and phone the admin set)
+ *  2. AGENT_MANAGER_NAME / AGENT_MANAGER_MOBILE in server/.env, when Settings has no phone or no name
+ *  3. no phone: transporters are told "our team will call you"
+ */
+export async function managerContact() {
+  const [setName, setPhone] = await Promise.all([getSetting('whatsapp.managerName'), getSetting('whatsapp.managerPhone')]);
+  const envName = String(process.env.AGENT_MANAGER_NAME || '').trim();
+  const envPhone = String(process.env.AGENT_MANAGER_MOBILE || '').trim();
+  const envPhoneReal = envPhone && envPhone.replace(/\D/g, '').slice(-10) !== ENV_DUMMY_MOBILE ? envPhone : '';
+
+  const phone = String(setPhone || '').trim() || envPhoneReal;
+  const nameSet = String(setName || '').trim();
+  const name = (nameSet && nameSet !== SETTINGS_DEFAULT_NAME ? nameSet : envName || nameSet) || SETTINGS_DEFAULT_NAME;
+
+  const digits = phone.replace(/[^\d+]/g, '');
+  const ten = digits.replace(/\D/g, '').slice(-10);
+  const shown = !digits ? '' : ten.length === 10 ? `${digits.startsWith('+') ? '+91 ' : ''}${ten.slice(0, 5)} ${ten.slice(5)}` : phone;
+  return { name, phone: shown };
+}
+
+/**
+ * Which button an incoming message is: matched by the WhatsApp button id, or by its title (template
+ * quick replies, typed answers, simulated taps) against the last messages we sent with buttons.
+ * Returns { id, title, messageId, contactId, requirementId } or null for free text.
+ */
+export async function findTap(transporterId, body, buttonId = null) {
+  const [rows] = await pool.query(
+    `SELECT id, contact_id, requirement_id, interactive FROM agent_messages
+      WHERE transporter_id = ? AND direction = 'out' AND interactive IS NOT NULL ORDER BY id DESC LIMIT 8`,
+    [transporterId]
+  );
+  const key = plain(body);
+  for (const m of rows) {
+    for (const choice of choicesOf(json(m.interactive))) {
+      if ((buttonId && choice.id === buttonId) || (!buttonId && key && plain(choice.title) === key)) {
+        return { id: choice.id, title: choice.title, messageId: m.id, contactId: m.contact_id, requirementId: m.requirement_id };
+      }
+    }
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ rate suggestions */
+
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/** Past approved rates on this route (either direction), same vehicle type, last 12 months -> 4 suggestions. */
+export async function rateStats(r) {
+  const [rows] = await pool.query(
+    `SELECT a.approved_rate FROM requirement_rate_approvals a
+       JOIN requirements r2 ON r2.id = a.requirement_id
+       JOIN requirements cur ON cur.id = ?
+      WHERE r2.id <> cur.id AND r2.status <> 'cancelled' AND r2.vehicle_type_id = cur.vehicle_type_id
+        AND a.approved_at >= NOW() - INTERVAL 12 MONTH
+        AND ((r2.from_location_id = cur.from_location_id AND r2.to_location_id = cur.to_location_id)
+          OR (r2.from_location_id = cur.to_location_id AND r2.to_location_id = cur.from_location_id))
+      ORDER BY a.approved_at DESC LIMIT 10`,
+    [r.id]
+  );
+  const rates = rows.map((x) => Number(x.approved_rate)).filter((n) => n > 0);
+  if (!rates.length) return null;
+  const round = (n) => Math.round(n / 1000) * 1000; // whole thousands read easiest on a phone
+  const usual = round(median(rates));
+  const suggestions = [...new Set([0.95, 1, 1.05, 1.1].map((f) => round(usual * f)))].filter((n) => n >= agentConfig.minQuoteAmount);
+  return suggestions.length ? { min: Math.min(...rates), max: Math.max(...rates), usual, suggestions } : null;
+}
+
+/* ------------------------------------------------------------------ manager / questions */
+
+async function callMe(base, question, what, { silent = false } = {}) {
+  if (silent) return;
+  const { r, t } = base;
+  const m = await managerContact();
+  await send(pool, { ...base, key: 'manager', args: [m.name, m.phone], kind: 'manager' });
+  await svc.addHistory(
+    pool,
+    r,
+    r.current_stage,
+    'agent_question',
+    `${t.name} ${what}${question ? `: "${String(question).slice(0, 160)}"` : ''}. ` +
+      (m.phone ? `Sent ${m.name}'s number (${m.phone}) on WhatsApp.` : 'No phone number is set in Settings > WhatsApp chat, so they were told the team will call.')
+  );
+}
+
+/** Answers from the trip facts when it can; otherwise sends the manager's number. */
+async function answer(base, question, extra, { silent = false } = {}) {
+  if (silent) return;
+  const { r, t, lang } = base;
+  const res = await answerQuestion(question, tripFacts(r, extra), lang);
+  if (!res.canAnswer) return callMe(base, question, 'asked a question the agent could not answer');
+  await send(pool, { ...base, key: 'answer', args: [res.answer], kind: 'answer' });
+  await svc.addHistory(pool, r, r.current_stage, 'agent_question', `${t.name} asked: "${String(question).slice(0, 160)}". The AI answered: "${res.answer.slice(0, 200)}"`);
+}
+
+/** Didn't understand: show the step's buttons again, once (no loop of "sorry" messages). */
+async function nudge(base, step, { silent = false } = {}) {
+  if (silent) return;
+  const { c, r } = base;
+  const [[last]] = await pool.query("SELECT kind FROM agent_messages WHERE contact_id = ? AND direction = 'out' ORDER BY id DESC LIMIT 1", [c.id]);
+  if (last?.kind === 'nudge') return;
+  if (step === 'rate' || step === 'rate_typing') return send(pool, { ...base, key: 'rateType', kind: 'nudge', args: [r] });
+  if (step === 'enquiry' || !step) return send(pool, { ...base, key: 'nudge', kind: 'nudge', args: [['avail_yes', 'avail_no', 'call_me']] });
+}
+
+/* ------------------------------------------------------------------ 1. enquiry (quote conversation) */
+
+/**
+ * First message of a quote conversation (inside startEnquiry's transaction): the enquiry in the
+ * transporter's language, or - if they never chose one - the bilingual language question first.
+ */
+export async function openQuoteConversation(conn, { contactId, r, transporterId }) {
+  const t = await transporterRow(transporterId, conn);
+  const [[pref]] = await conn.query('SELECT language FROM agent_transporter_prefs WHERE transporter_id = ?', [t.id]);
+  if (pref?.language) {
+    await send(conn, { c: { id: contactId }, r, t, key: 'enquiry', lang: pref.language, args: [r, greetName(t)], kind: 'enquiry' });
+    await conn.query("UPDATE agent_contacts SET step = 'enquiry' WHERE id = ?", [contactId]);
+    return;
+  }
+  await send(conn, { c: { id: contactId }, r, t, key: 'language', lang: null, kind: 'language' });
+  await conn.query(
+    'INSERT INTO agent_transporter_prefs (transporter_id, asked_at) VALUES (?, NOW()) ON DUPLICATE KEY UPDATE asked_at = NOW()',
+    [t.id]
+  );
+  await conn.query("UPDATE agent_contacts SET step = 'language' WHERE id = ?", [contactId]);
+}
+
+async function setQuote(base, amount, how) {
+  const { c, r, t } = base;
+  await pool.query(
+    `UPDATE agent_contacts SET quote_amount = ?, status = 'replied', replied_at = COALESCE(replied_at, NOW()),
+            vehicle_available = COALESCE(vehicle_available, 1), step = 'done' WHERE id = ?`,
+    [amount, c.id]
+  );
+  await svc.addHistory(pool, r, STAGE.QUOTATIONS, 'agent_quote', `${t.name} quoted ${money(amount)} on WhatsApp (${how})`);
+  await send(pool, { ...base, key: 'quoteReceived', args: [r, amount], kind: 'ack' });
+}
+
+async function decline(base, summary) {
+  const { c, r, t } = base;
+  await pool.query(
+    `UPDATE agent_contacts SET status = 'declined', vehicle_available = IF(?, 0, vehicle_available),
+            replied_at = COALESCE(replied_at, NOW()), reply_summary = ?, step = 'done' WHERE id = ?`,
+    [summary === 'No truck available', summary, c.id]
+  );
+  await svc.addHistory(pool, r, STAGE.QUOTATIONS, 'agent_declined', `${t.name}: ${summary.toLowerCase()} (WhatsApp)`);
+  await send(pool, { ...base, key: 'declined', kind: 'ack' });
+}
+
+async function onQuote(base, body, tap, opts) {
+  const { c, r, t } = base;
+  // A late tap on an old enquiry once the rates are past: nothing to do.
+  if (r.status !== 'open' || r.current_stage > STAGE.RATE_APPROVAL) return;
+  const id = tap?.id || '';
+
+  if (id === 'avail_yes') {
+    await pool.query(
+      `UPDATE agent_contacts SET vehicle_available = 1, status = IF(status = 'declined', 'replied', IF(status = 'waiting', 'replied', status)),
+              replied_at = COALESCE(replied_at, NOW()), reply_summary = 'Has a truck available', step = 'rate', last_asked_at = NOW() WHERE id = ?`,
+      [c.id]
+    );
+    await svc.addHistory(pool, r, STAGE.QUOTATIONS, 'agent_vehicle_available', `${t.name} has a truck available (WhatsApp)`);
+    const stats = await rateStats(r);
+    return send(pool, { ...base, key: 'rateAsk', args: [r, stats] });
+  }
+  if (id === 'avail_no') return decline(base, 'No truck available');
+  if (id === 'skip_load') return decline(base, 'Skipped this load');
+  if (id === 'call_me') return callMe(base, '', 'asked for a call');
+  if (id === 'rate_other' || id === 'amt_change') {
+    await setStep(c.id, 'rate_typing');
+    return send(pool, { ...base, key: 'rateType', args: [r] });
+  }
+  const picked = /^(rate|amt_yes)_(\d+)$/.exec(id);
+  if (picked) return setQuote(base, Number(picked[2]), id.startsWith('rate_') ? 'picked from the list' : 'confirmed');
+  if (tap) return; // a button of another step (e.g. an old message): ignore
+
+  // Typed text: read the whole conversation (the latest rate counts).
+  const text = await freeText(c.id);
+  const read = await readQuote(text, svc.readerContext(r));
+  // A bare short number ("48", "₹52") is a rate in thousands the reader may skip: treat it as an amount to confirm.
+  const short = /^\s*(?:rs\.?|₹)?\s*(\d{1,3})\s*\/?-?\s*$/i.exec(body);
+  const amount = read.amount > 0 ? read.amount : short && Number(short[1]) > 0 ? Number(short[1]) : null;
+  await pool.query(
+    `UPDATE agent_contacts SET status = IF(status = 'waiting', 'replied', status), replied_at = COALESCE(replied_at, NOW()),
+            reply_text = ?, reply_summary = ?, vehicle_available = COALESCE(?, vehicle_available) WHERE id = ?`,
+    [text, read.summary, read.vehicleAvailable === null ? null : Number(read.vehicleAvailable), c.id]
+  );
+  if (amount && Number(c.quote_amount) !== amount) {
+    if (amount < agentConfig.minQuoteAmount) {
+      // "56" for a full trip is almost certainly ₹56,000: don't rank it, ask with buttons.
+      await pool.query("UPDATE agent_contacts SET quote_amount = ?, status = 'replied', step = 'confirm_amount', last_asked_at = NOW() WHERE id = ?", [
+        amount,
+        c.id,
+      ]);
+      await svc.addHistory(pool, r, STAGE.QUOTATIONS, 'agent_quote_unclear', `${t.name} wrote "${amount}" on WhatsApp; amount unclear, asked them to confirm`);
+      if (!opts.silent) await send(pool, { ...base, key: 'confirmAmount', args: [r, amount] });
+      return;
+    }
+    if (opts.silent) {
+      await pool.query("UPDATE agent_contacts SET quote_amount = ?, status = 'replied', step = 'done' WHERE id = ?", [amount, c.id]);
+      return;
+    }
+    return setQuote(base, amount, 'typed');
+  }
+  if (!amount && read.intent === 'decline' && c.status !== 'declined') return opts.silent ? undefined : decline(base, 'Not available');
+  if (read.intent === 'question' || looksLikeQuestion(body)) return answer(base, body, { stage: 'we are collecting rates for this load' }, opts);
+  if (!amount && c.step !== 'done') return nudge(base, c.step, opts);
+}
+
+/* ------------------------------------------------------------------ 2. truck details (trip conversation) */
+
+/** First message after the rate approval (template when the chat window is closed). */
+export async function openTripConversation(db, { contactId, r, transporterId, rate }) {
+  const t = await transporterRow(transporterId, db);
+  await send(db, { c: { id: contactId }, r, t, key: 'trip_request', lang: await langOf(t.id, db), args: [r, rate], kind: 'trip_request' });
+  await db.query("UPDATE agent_contacts SET step = 'vehicle' WHERE id = ?", [contactId]);
+}
+
+/** "We went with another truck this time" to everyone else who answered with a rate. */
+export async function tellNotPicked(db, r, approvedTransporterId) {
+  const [others] = await db.query(
+    `SELECT id, transporter_id FROM agent_contacts
+      WHERE requirement_id = ? AND purpose = 'quote' AND transporter_id <> ? AND quote_amount IS NOT NULL AND status <> 'declined'`,
+    [r.id, approvedTransporterId]
+  );
+  for (const o of others) await notify(db, { contactId: o.id, r, transporterId: o.transporter_id, key: 'notPicked', kind: 'ack', args: [r] });
+}
+
+/** '7', '7.30', '7:30 pm', 'காலை 7', 'evening 5', '18:00' -> 'HH:MM', or null. */
+export function parseTime(text) {
+  const s = String(text || '').toLowerCase();
+  const m = s.match(/(\d{1,2})(?:\s*[.:]\s*(\d{2}))?\s*(a\.?m|p\.?m)?/);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = m[2] ? Number(m[2]) : 0;
+  if (h > 23 || min > 59) return null;
+  const pm = /p\.?m|evening|night|afternoon|மாலை|சாயங்காலம்|ராத்திரி|இரவு|மதியம்|saayangalam|raathiri|madhiyam/.test(s);
+  const am = /a\.?m|morning|காலை|kaalai|kalai/.test(s);
+  if (pm && h < 12) h += 12;
+  if (am && h === 12) h = 0;
+  return `${pad2(h)}:${pad2(min)}`;
+}
+
+/** Asks for the first detail still missing; with everything in, shows the summary to confirm. */
+export async function askTripStep(c, r, t, lang, { again = false } = {}) {
+  const base = { c, r, t, lang };
+  let step;
+  let key;
+  let kind = 'follow_up';
+  const args = [r];
+  if (!c.vehicle_no) {
+    step = 'vehicle';
+    if (again && (!c.step || c.step === 'vehicle')) {
+      const [[a]] = await pool.query('SELECT approved_rate FROM requirement_rate_approvals WHERE requirement_id = ?', [r.id]);
+      key = 'trip_request';
+      kind = 'trip_request';
+      args.push(a?.approved_rate || 0, true);
+    } else key = 'askVehicle';
+  } else if (!c.driver_name || !c.driver_mobile) {
+    step = c.step === 'driver_details' ? 'driver_details' : 'driver';
+    key = step === 'driver_details' ? 'askDriverDetails' : 'askDriver';
+  } else if (!c.reporting_at) {
+    step = c.step === 'time_typing' ? 'time_typing' : 'time';
+    key = step === 'time_typing' ? 'askTimeType' : 'askTime';
+  } else {
+    step = 'confirm';
+    key = 'confirmTrip';
+    args.push(c);
+  }
+  await setStep(c.id, step);
+  await send(pool, { ...base, key, args, kind });
+}
+
+async function onTrip(base, body, tap, opts) {
+  const { r, t, lang } = base;
+  let c = base.c;
+  if (r.status !== 'open' || r.current_stage !== STAGE.BOOKING) return;
+  const id = tap?.id || '';
+  const atLoading = (hhmm) => `${isoDate(r.loading_date)} ${hhmm}:00`;
+
+  if (id === 'call_me') return callMe(base, '', 'asked for a call');
+  if (id === 'confirm_ok') {
+    if (c.vehicle_no && c.driver_name && c.driver_mobile) {
+      await pool.query("UPDATE agent_contacts SET status = 'replied', step = 'done' WHERE id = ?", [c.id]);
+      await svc.addHistory(
+        pool,
+        r,
+        STAGE.BOOKING,
+        'agent_trip_details',
+        `${t.name} confirmed vehicle ${c.vehicle_no}, driver ${c.driver_name} (${c.driver_mobile}) on WhatsApp`
+      );
+      svc.kickWorker(); // autoBookVehicles books it and confirms on WhatsApp
+      return;
+    }
+    return askTripStep(c, r, t, lang);
+  }
+  if (id === 'confirm_change') {
+    await pool.query(
+      "UPDATE agent_contacts SET vehicle_no = NULL, driver_name = NULL, driver_mobile = NULL, reporting_at = NULL, status = 'waiting', step = 'vehicle', last_asked_at = NOW() WHERE id = ?",
+      [c.id]
+    );
+    return send(pool, { ...base, key: 'changeTrip' });
+  }
+  if (id === 'driver_other') {
+    await setStep(c.id, 'driver_details');
+    return send(pool, { ...base, key: 'askDriverDetails' });
+  }
+  if (id === 'time_other') {
+    await setStep(c.id, 'time_typing');
+    return send(pool, { ...base, key: 'askTimeType' });
+  }
+  if (id === 'driver_me') {
+    await pool.query('UPDATE agent_contacts SET driver_name = ?, driver_mobile = ?, replied_at = COALESCE(replied_at, NOW()) WHERE id = ?', [
+      String(t.contact_person || t.name).slice(0, 120),
+      normaliseMobile(t.mobile) || normaliseMobile(t.whatsapp) || null,
+      c.id,
+    ]);
+  } else if (id === 'time_6' || id === 'time_9') {
+    await pool.query('UPDATE agent_contacts SET reporting_at = ?, replied_at = COALESCE(replied_at, NOW()) WHERE id = ?', [
+      atLoading(id === 'time_6' ? '06:00' : '09:00'),
+      c.id,
+    ]);
+  } else if (tap) {
+    return; // a button of another step: ignore
+  } else if (c.step === 'time_typing' || c.step === 'time') {
+    const hhmm = parseTime(body);
+    if (hhmm) {
+      await pool.query('UPDATE agent_contacts SET reporting_at = ?, replied_at = COALESCE(replied_at, NOW()) WHERE id = ?', [atLoading(hhmm), c.id]);
+    } else if (looksLikeQuestion(body)) {
+      await answer(base, body, { stage: 'collecting the truck and driver details' }, opts);
+    } else if (!opts.silent) {
+      return send(pool, { ...base, key: 'askTimeType' });
+    }
+  } else {
+    // Typed details: read the whole conversation (vehicle number, driver name and mobile, time).
+    const text = await freeText(c.id);
+    const read = await readTripDetails(text, svc.readerContext(r));
+    const merged = {
+      vehicle_no: read.vehicleNo || c.vehicle_no,
+      driver_name: read.driverName || c.driver_name,
+      driver_mobile: read.driverMobile || c.driver_mobile,
+      reporting_at: read.reportingAt ? `${read.reportingAt}:00` : c.reporting_at,
+    };
+    const changed =
+      merged.vehicle_no !== c.vehicle_no || merged.driver_name !== c.driver_name || merged.driver_mobile !== c.driver_mobile || Boolean(read.reportingAt);
+    await pool.query(
+      `UPDATE agent_contacts SET replied_at = COALESCE(replied_at, NOW()), reply_text = ?, reply_summary = ?,
+              vehicle_no = ?, driver_name = ?, driver_mobile = ?, reporting_at = ? WHERE id = ?`,
+      [text, read.summary, merged.vehicle_no, merged.driver_name, merged.driver_mobile, merged.reporting_at, c.id]
+    );
+    if (!changed && looksLikeQuestion(body)) {
+      const [[a]] = await pool.query('SELECT approved_rate FROM requirement_rate_approvals WHERE requirement_id = ?', [r.id]);
+      await answer(base, body, { approvedRate: a?.approved_rate, stage: 'rate approved, collecting the truck and driver details' }, opts);
+    }
+  }
+  if (opts.silent) return;
+  c = await contactRow(c.id);
+  if (c.status === 'replied') return; // already confirmed
+  return askTripStep(c, r, t, lang);
+}
+
+/* ------------------------------------------------------------------ entry points */
+
+/**
+ * One reply in a conversation (called under the conversation's lock).
+ * `silent` re-reads without sending anything (e.g. after a misfiled message was moved).
+ */
+export async function handleReply({ contactId, body, tap, silent = false }) {
+  const c = await contactRow(contactId);
+  if (!c) return;
+  const r = await svc.loadRequirement(pool, c.requirement_id);
+  const t = await transporterRow(c.transporter_id);
+
+  if (tap?.id === 'lang_ta' || tap?.id === 'lang_en' || (c.step === 'language' && body)) {
+    const lang = tap?.id === 'lang_ta' ? 'ta' : tap?.id === 'lang_en' ? 'en' : detectLang(body);
+    await setLang(t.id, lang);
+    await svc.addHistory(pool, r, r.current_stage, 'agent_language', `${t.name} chose ${lang === 'ta' ? 'Tamil' : 'English'} for WhatsApp`);
+    if (c.step === 'language') {
+      if (c.purpose === 'quote' && r.status === 'open' && r.current_stage === STAGE.QUOTATIONS) {
+        await send(pool, { c, r, t, key: 'enquiry', lang, args: [r, greetName(t)], kind: 'enquiry' });
+        await setStep(c.id, 'enquiry');
+        c.step = 'enquiry';
+      }
+      // A typed first reply that already has a rate in it is read below; anything else waits for the next answer.
+      if (tap || !/\d{2,}/.test(body)) return;
+    } else if (tap) return;
+  }
+
+  const base = { c, r, t, lang: await langOf(t.id) };
+  const opts = { silent };
+  return c.purpose === 'quote' ? onQuote(base, body, tap, opts) : onTrip(base, body, tap, opts);
+}
+
+/**
+ * A message that belongs to no open conversation: POD buttons, "Call me" and questions about a trip
+ * that is on the road or at the Delivery step. Returns the requirement id when the agent did something with it, else false.
+ */
+export async function handleNoContact({ transporterId, body, tap, requirementId = null }) {
+  let reqId = tap?.requirementId || requirementId;
+  if (!reqId) {
+    const [[trip]] = await pool.query(
+      `SELECT r.id FROM requirements r JOIN requirement_bookings b ON b.requirement_id = r.id
+        WHERE b.transporter_id = ? AND r.status = 'open' AND r.current_stage IN (${STAGE.TRIP_FOLLOWUP}, ${STAGE.DELIVERY})
+        ORDER BY r.current_stage DESC, b.booked_at DESC LIMIT 1`,
+      [transporterId]
+    );
+    reqId = trip?.id;
+  }
+  if (!reqId) return false;
+  const r = await svc.loadRequirement(pool, reqId);
+  const t = await transporterRow(transporterId);
+  const base = { c: null, r, t, lang: await langOf(t.id) };
+  const id = tap?.id || '';
+
+  if (id === 'lang_ta' || id === 'lang_en') {
+    await setLang(t.id, id === 'lang_ta' ? 'ta' : 'en');
+    return r.id;
+  }
+  if (id === 'pod_now' || id === 'pod_again') {
+    await send(pool, { ...base, key: 'podSendHere' });
+    await svc.addHistory(pool, r, r.current_stage, 'agent_pod_tap', `${t.name} says they are sending the POD now (WhatsApp)`);
+    return r.id;
+  }
+  if (id === 'pod_tomorrow') {
+    await send(pool, { ...base, key: 'podTomorrow' });
+    await svc.addHistory(pool, r, r.current_stage, 'agent_pod_tap', `${t.name} will send the POD tomorrow (WhatsApp)`);
+    return r.id;
+  }
+  if (id === 'call_me') {
+    await callMe(base, '', 'asked for a call');
+    return r.id;
+  }
+  if (!tap && looksLikeQuestion(body)) {
+    const [[x]] = await pool.query(
+      `SELECT a.approved_rate, b.vehicle_no FROM requirements r
+         LEFT JOIN requirement_rate_approvals a ON a.requirement_id = r.id
+         LEFT JOIN requirement_bookings b ON b.requirement_id = r.id WHERE r.id = ?`,
+      [r.id]
+    );
+    const stage = r.current_stage === STAGE.DELIVERY ? 'delivered; waiting for the signed POD' : 'booked and on the road';
+    await answer(base, body, { approvedRate: x?.approved_rate, vehicleNo: x?.vehicle_no, stage });
+    return r.id;
+  }
+  return false;
+}
+
+/** Reminder for a conversation with no answer: the question it is waiting on, again. Returns the transporter's name. */
+export async function remindContact(c, r) {
+  const t = await transporterRow(c.transporter_id);
+  const lang = await langOf(t.id);
+  await pool.query('UPDATE agent_contacts SET reminders_sent = reminders_sent + 1, last_asked_at = NOW() WHERE id = ?', [c.id]);
+  if (c.step === 'language') await send(pool, { c, r, t, key: 'language', lang: null, kind: 'language' });
+  else if (c.purpose === 'quote') await send(pool, { c, r, t, key: 'reminder', lang, args: [r], kind: 'reminder' });
+  else await askTripStep(c, r, t, lang, { again: true });
+  return t.name;
+}
+
+/** The languages a list of transporters chose (for the screen). */
+export async function languagesOf(transporterIds) {
+  if (!transporterIds.length) return new Map();
+  const [rows] = await pool.query('SELECT transporter_id, language FROM agent_transporter_prefs WHERE transporter_id IN (?)', [transporterIds]);
+  return new Map(rows.filter((x) => LANGS.includes(x.language)).map((x) => [x.transporter_id, x.language]));
+}
