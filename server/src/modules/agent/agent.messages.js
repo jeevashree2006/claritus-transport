@@ -294,6 +294,11 @@ const M = {
     body: (lang) => (lang === 'ta' ? 'ஃபைல் 8 MB-க்கு மேல இருக்கு. சின்ன போட்டோ அனுப்புங்க 🙏' : 'The file is bigger than 8 MB. Please send a smaller photo 🙏'),
   },
 
+  /** They asked (typed) for the other language: confirm, then the last question is sent again in it. */
+  langSwitched: {
+    body: (lang) => (lang === 'ta' ? 'சரி 👍 இனிமே தமிழ்ல பேசறோம்.' : "Sure 👍 I'll continue in English."),
+  },
+
   /** A reply we couldn't understand: show the same buttons again (sent once per step). */
   nudge: {
     body: (lang) => (lang === 'ta' ? 'புரியல 🙏 கீழ ஒண்ணு தொடுங்க, இல்லனா டைப் பண்ணுங்க.' : "Sorry, I didn't get that 🙏 Tap one below, or type it."),
