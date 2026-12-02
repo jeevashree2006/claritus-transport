@@ -2,16 +2,21 @@
  * Step 1 - create a requirement. Saved to MySQL through POST /api/requirements.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Calendar, FileText, Package, Weight } from 'lucide-react';
+import { ArrowLeft, Calendar, FileText, MapPin, Package, Weight } from 'lucide-react';
 import { Alert, Button, Card, Input, Loader, PageHeader, Select } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import RoutePlate from '../components/RoutePlate';
 import { getFieldErrors, requirementsService } from '../services/requirementsService';
 import { todayIso } from '../utils/format';
 
+/** Dropdown value for "Other location": a location not in the list, added to it when the requirement is created. */
+const OTHER = 'other';
+
 const EMPTY = {
   fromLocationId: '',
+  fromPlace: '',
   toLocationId: '',
+  toPlace: '',
   material: '',
   quantityTonnes: '',
   vehicleTypeId: '',
@@ -24,8 +29,18 @@ const EMPTY = {
 function validate(v) {
   const e = {};
   if (!v.fromLocationId) e.fromLocationId = 'Choose the loading location';
+  else if (v.fromLocationId === OTHER && v.fromPlace.trim().length < 2) e.fromPlace = 'Enter the loading location name';
   if (!v.toLocationId) e.toLocationId = 'Choose the destination';
-  else if (v.toLocationId === v.fromLocationId) e.toLocationId = 'Destination must be different from the loading location';
+  else if (v.toLocationId === OTHER && v.toPlace.trim().length < 2) e.toPlace = 'Enter the destination name';
+  else if (v.toLocationId !== OTHER && v.toLocationId === v.fromLocationId) e.toLocationId = 'Destination must be different from the loading location';
+  if (
+    v.fromLocationId === OTHER &&
+    v.toLocationId === OTHER &&
+    v.fromPlace.trim() &&
+    v.fromPlace.trim().toLowerCase() === v.toPlace.trim().toLowerCase()
+  ) {
+    e.toPlace = 'Destination must be different from the loading location';
+  }
   if (!v.material.trim()) e.material = 'Enter the material';
   if (!(Number(v.quantityTonnes) > 0)) e.quantityTonnes = 'Enter the quantity in tonnes';
   if (!v.vehicleTypeId) e.vehicleTypeId = 'Choose a vehicle type';
@@ -60,33 +75,56 @@ export default function RequirementCreate({ nav }) {
     };
   }, []);
 
-  // Live distance preview when both places are chosen
+  // Live distance preview. "Other location" names are looked up on the map a moment after typing stops.
   useEffect(() => {
     const { fromLocationId: from, toLocationId: to } = values;
-    if (!from || !to || from === to) {
-      setDistance({ km: null, loading: false });
+    const fromPlace = from === OTHER ? values.fromPlace.trim() : '';
+    const toPlace = to === OTHER ? values.toPlace.trim() : '';
+    const ready =
+      from && to && (from !== OTHER || fromPlace.length >= 2) && (to !== OTHER || toPlace.length >= 2) && (from === OTHER || from !== to);
+    if (!ready) {
+      setDistance({ km: null, loading: false, from: null, to: null });
       return undefined;
     }
     let cancelled = false;
-    setDistance((d) => ({ ...d, loading: true }));
-    requirementsService
-      .distance(from, to)
-      .then((data) => !cancelled && setDistance({ km: data.distanceKm, loading: false }))
-      .catch(() => !cancelled && setDistance({ km: null, loading: false }));
+    const typed = from === OTHER || to === OTHER;
+    const timer = setTimeout(
+      () => {
+        setDistance((d) => ({ ...d, loading: true }));
+        requirementsService
+          .distance({ fromId: from, toId: to, fromPlace, toPlace })
+          .then((data) => !cancelled && setDistance({ km: data.distanceKm, loading: false, from: data.from, to: data.to }))
+          .catch((err) => !cancelled && setDistance({ km: null, loading: false, from: null, to: null, error: getErrorMessage(err) }));
+      },
+      typed ? 700 : 0
+    );
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [values.fromLocationId, values.toLocationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [values.fromLocationId, values.toLocationId, values.fromPlace, values.toPlace]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const locationOptions = useMemo(
-    () => (lookups?.locations || []).map((l) => ({ value: String(l.id), label: l.state ? `${l.name}, ${l.state}` : l.name })),
+    () => [
+      ...(lookups?.locations || []).map((l) => ({ value: String(l.id), label: l.state ? `${l.name}, ${l.state}` : l.name })),
+      { value: OTHER, label: 'Other location' },
+    ],
     [lookups]
   );
   const vehicleOptions = useMemo(
-    () => (lookups?.vehicleTypes || []).map((v) => ({ value: String(v.id), label: `${v.name} (${v.capacityTonnes} t)` })),
+    () => (lookups?.vehicleTypes || []).map((v) => ({ value: String(v.id), label: `${v.name} (up to ${v.capacityTonnes} t)` })),
     [lookups]
   );
-  const nameOf = (id) => lookups?.locations.find((l) => String(l.id) === id)?.name;
+  const nameOf = (id, typed) => (id === OTHER ? typed.trim() || undefined : lookups?.locations.find((l) => String(l.id) === id)?.name);
+  /** Under an "Other location" name: where it was found on the map, or that it wasn't. */
+  const mapHint = (side, typed) => {
+    if (typed.trim().length < 2) return 'This location will be added to the list.';
+    if (distance.loading) return 'Finding it on the map…';
+    const found = distance[side]?.found;
+    if (found) return `Found on the map: ${found}`;
+    if (distance[side]) return 'Not found on the map. Check the spelling, or add the district.';
+    return 'This location will be added to the list.';
+  };
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -109,10 +147,11 @@ export default function RequirementCreate({ nav }) {
     setSubmitting(true);
     setServerError('');
     try {
+      const { fromPlace, toPlace, fromLocationId, toLocationId, ...rest } = values;
       const created = await requirementsService.create({
-        ...values,
-        fromLocationId: Number(values.fromLocationId),
-        toLocationId: Number(values.toLocationId),
+        ...rest,
+        ...(fromLocationId === OTHER ? { fromPlace: fromPlace.trim() } : { fromLocationId: Number(fromLocationId) }),
+        ...(toLocationId === OTHER ? { toPlace: toPlace.trim() } : { toLocationId: Number(toLocationId) }),
         vehicleTypeId: Number(values.vehicleTypeId),
         quantityTonnes: Number(values.quantityTonnes),
       });
@@ -166,6 +205,44 @@ export default function RequirementCreate({ nav }) {
                     disabled={submitting}
                   />
                 </div>
+
+                {(values.fromLocationId === OTHER || values.toLocationId === OTHER) && (
+                  <div className="req-form-grid">
+                    {values.fromLocationId === OTHER ? (
+                      <Input
+                        label="Loading location name"
+                        name="fromPlace"
+                        icon={MapPin}
+                        placeholder="e.g. Sriperumbudur"
+                        maxLength={120}
+                        value={values.fromPlace}
+                        onChange={handleChange}
+                        error={errors.fromPlace}
+                        hint={mapHint('from', values.fromPlace)}
+                        disabled={submitting}
+                      />
+                    ) : (
+                      <span />
+                    )}
+                    {values.toLocationId === OTHER ? (
+                      <Input
+                        label="Destination name"
+                        name="toPlace"
+                        icon={MapPin}
+                        placeholder="e.g. Tirupur"
+                        maxLength={120}
+                        value={values.toPlace}
+                        onChange={handleChange}
+                        error={errors.toPlace}
+                        hint={mapHint('to', values.toPlace)}
+                        disabled={submitting}
+                      />
+                    ) : (
+                      <span />
+                    )}
+                  </div>
+                )}
+
 
                 <Input
                   label="Material"
@@ -263,8 +340,8 @@ export default function RequirementCreate({ nav }) {
             </Card>
 
             <RoutePlate
-              from={nameOf(values.fromLocationId)}
-              to={nameOf(values.toLocationId)}
+              from={nameOf(values.fromLocationId, values.fromPlace)}
+              to={nameOf(values.toLocationId, values.toPlace)}
               distanceKm={distance.km}
               loading={distance.loading}
               note="Distance is estimated from map coordinates until a routing service is chosen."

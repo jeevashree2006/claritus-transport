@@ -27,6 +27,9 @@ function validateCreate(body = {}) {
   const value = {
     fromLocationId: toId(body.fromLocationId),
     toLocationId: toId(body.toLocationId),
+    // "Other location" on the form: a location not in the list (added to it)
+    fromPlace: text(body.fromPlace).replace(/\s+/g, ' ') || null,
+    toPlace: text(body.toPlace).replace(/\s+/g, ' ') || null,
     material: text(body.material),
     quantityTonnes: Number(body.quantityTonnes),
     vehicleTypeId: toId(body.vehicleTypeId),
@@ -35,10 +38,17 @@ function validateCreate(body = {}) {
     salesOrderRef: text(body.salesOrderRef) || null,
   };
 
-  if (!value.fromLocationId) errors.fromLocationId = 'Choose the loading location';
-  if (!value.toLocationId) errors.toLocationId = 'Choose the destination';
+  if (value.fromPlace) value.fromLocationId = null;
+  if (value.toPlace) value.toLocationId = null;
+  if (!value.fromLocationId && !value.fromPlace) errors.fromLocationId = 'Choose the loading location';
+  else if (value.fromPlace && (value.fromPlace.length < 2 || value.fromPlace.length > 120)) errors.fromPlace = 'Enter the loading location name (2 to 120 characters)';
+  if (!value.toLocationId && !value.toPlace) errors.toLocationId = 'Choose the destination';
+  else if (value.toPlace && (value.toPlace.length < 2 || value.toPlace.length > 120)) errors.toPlace = 'Enter the destination name (2 to 120 characters)';
   if (value.fromLocationId && value.fromLocationId === value.toLocationId) {
     errors.toLocationId = 'Destination must be different from the loading location';
+  }
+  if (value.fromPlace && value.toPlace && value.fromPlace.toLowerCase() === value.toPlace.toLowerCase()) {
+    errors.toPlace = 'Destination must be different from the loading location';
   }
   if (!value.material) errors.material = 'Enter the material';
   else if (value.material.length > 200) errors.material = 'Keep the material under 200 characters';
@@ -64,12 +74,20 @@ export async function lookups(_req, res) {
   return sendSuccess(res, { message: 'Requirement lookups.', data });
 }
 
+/** ?from=1&to=2, or a name for "Other location": ?fromPlace=Oragadam&to=2 */
 export async function distance(req, res) {
-  const fromId = toId(req.query.from);
-  const toIdValue = toId(req.query.to);
-  if (!fromId || !toIdValue) throw new AppError('Choose a loading location and destination.', 400);
-  if (fromId === toIdValue) throw new AppError('Destination must be different from the loading location.', 400);
-  const data = await service.getDistance(fromId, toIdValue);
+  const place = (v) => (text(v).replace(/\s+/g, ' ').length >= 2 ? text(v).replace(/\s+/g, ' ').slice(0, 120) : null);
+  const q = {
+    fromPlace: place(req.query.fromPlace),
+    toPlace: place(req.query.toPlace),
+    fromId: toId(req.query.from),
+    toId: toId(req.query.to),
+  };
+  if (q.fromPlace) q.fromId = null;
+  if (q.toPlace) q.toId = null;
+  if (!(q.fromId || q.fromPlace) || !(q.toId || q.toPlace)) throw new AppError('Choose a loading location and destination.', 400);
+  if (q.fromId && q.fromId === q.toId) throw new AppError('Destination must be different from the loading location.', 400);
+  const data = await service.getDistance(q);
   return sendSuccess(res, { message: 'Distance estimated.', data });
 }
 

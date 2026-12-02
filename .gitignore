@@ -5,6 +5,11 @@ node_modules/
 dist/
 build/
 
+# Playwright test output
+test-results/
+playwright-report/
+blob-report/
+
 # Environment files (never commit secrets)
 .env
 .env.*
