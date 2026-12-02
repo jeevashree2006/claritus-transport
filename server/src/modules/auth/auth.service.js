@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import { pool } from '../../config/db.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
+import { comparePassword } from '../../utils/passwordPool.js';
 
 // Same message for "unknown user" and "wrong password" so usernames can't be guessed.
 const INVALID_CREDENTIALS = 'Username or password is wrong.';
@@ -42,7 +43,8 @@ export async function login(username, password) {
   );
   const row = rows[0];
 
-  const passwordOk = await bcrypt.compare(password, row ? row.password_hash : DUMMY_HASH);
+  // Checked on a worker thread so many sign-ins at once don't block the API (utils/passwordPool.js).
+  const passwordOk = await comparePassword(password, row ? row.password_hash : DUMMY_HASH);
   if (!row || !passwordOk) {
     throw new AppError(INVALID_CREDENTIALS, 401);
   }
