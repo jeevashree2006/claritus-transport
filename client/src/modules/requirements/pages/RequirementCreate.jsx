@@ -2,7 +2,7 @@
  * Step 1 - create a requirement. Saved to MySQL through POST /api/requirements.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Calendar, FileText, MapPin, Package, Route, Weight } from 'lucide-react';
+import { ArrowLeft, Calendar, FileText, MapPin, Package, Weight } from 'lucide-react';
 import { Alert, Button, Card, Input, Loader, PageHeader, Select } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import RoutePlate from '../components/RoutePlate';
@@ -17,7 +17,6 @@ const EMPTY = {
   fromPlace: '',
   toLocationId: '',
   toPlace: '',
-  distanceKm: '',
   material: '',
   quantityTonnes: '',
   vehicleTypeId: '',
@@ -27,7 +26,7 @@ const EMPTY = {
 };
 
 /** Same rules as the server, so most mistakes show before submitting. */
-function validate(v, needsDistance) {
+function validate(v) {
   const e = {};
   if (!v.fromLocationId) e.fromLocationId = 'Choose the loading location';
   else if (v.fromLocationId === OTHER && v.fromPlace.trim().length < 2) e.fromPlace = 'Enter the loading location name';
@@ -41,9 +40,6 @@ function validate(v, needsDistance) {
     v.fromPlace.trim().toLowerCase() === v.toPlace.trim().toLowerCase()
   ) {
     e.toPlace = 'Destination must be different from the loading location';
-  }
-  if (needsDistance && !(Number.isInteger(Number(v.distanceKm)) && Number(v.distanceKm) >= 1 && Number(v.distanceKm) <= 5000)) {
-    e.distanceKm = 'Enter the distance in km';
   }
   if (!v.material.trim()) e.material = 'Enter the material';
   if (!(Number(v.quantityTonnes) > 0)) e.quantityTonnes = 'Enter the quantity in tonnes';
@@ -79,23 +75,34 @@ export default function RequirementCreate({ nav }) {
     };
   }, []);
 
-  // Live distance preview when both locations come from the list (a new location has no map position)
+  // Live distance preview. "Other location" names are looked up on the map a moment after typing stops.
   useEffect(() => {
     const { fromLocationId: from, toLocationId: to } = values;
-    if (!from || !to || from === to || from === OTHER || to === OTHER) {
-      setDistance({ km: null, loading: false });
+    const fromPlace = from === OTHER ? values.fromPlace.trim() : '';
+    const toPlace = to === OTHER ? values.toPlace.trim() : '';
+    const ready =
+      from && to && (from !== OTHER || fromPlace.length >= 2) && (to !== OTHER || toPlace.length >= 2) && (from === OTHER || from !== to);
+    if (!ready) {
+      setDistance({ km: null, loading: false, from: null, to: null });
       return undefined;
     }
     let cancelled = false;
-    setDistance((d) => ({ ...d, loading: true }));
-    requirementsService
-      .distance(from, to)
-      .then((data) => !cancelled && setDistance({ km: data.distanceKm, loading: false }))
-      .catch(() => !cancelled && setDistance({ km: null, loading: false }));
+    const typed = from === OTHER || to === OTHER;
+    const timer = setTimeout(
+      () => {
+        setDistance((d) => ({ ...d, loading: true }));
+        requirementsService
+          .distance({ fromId: from, toId: to, fromPlace, toPlace })
+          .then((data) => !cancelled && setDistance({ km: data.distanceKm, loading: false, from: data.from, to: data.to }))
+          .catch((err) => !cancelled && setDistance({ km: null, loading: false, from: null, to: null, error: getErrorMessage(err) }));
+      },
+      typed ? 700 : 0
+    );
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [values.fromLocationId, values.toLocationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [values.fromLocationId, values.toLocationId, values.fromPlace, values.toPlace]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const locationOptions = useMemo(
     () => [
@@ -109,10 +116,15 @@ export default function RequirementCreate({ nav }) {
     [lookups]
   );
   const nameOf = (id, typed) => (id === OTHER ? typed.trim() || undefined : lookups?.locations.find((l) => String(l.id) === id)?.name);
-  // The distance is entered for a location not in the list, or a listed one without a map position.
-  const bothChosen = Boolean(values.fromLocationId && values.toLocationId) && values.fromLocationId !== values.toLocationId;
-  const needsDistance =
-    values.fromLocationId === OTHER || values.toLocationId === OTHER || (bothChosen && !distance.loading && distance.km === null);
+  /** Under an "Other location" name: where it was found on the map, or that it wasn't. */
+  const mapHint = (side, typed) => {
+    if (typed.trim().length < 2) return 'This location will be added to the list.';
+    if (distance.loading) return 'Finding it on the map…';
+    const found = distance[side]?.found;
+    if (found) return `Found on the map: ${found}`;
+    if (distance[side]) return 'Not found on the map. Check the spelling, or add the district.';
+    return 'This location will be added to the list.';
+  };
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -128,19 +140,18 @@ export default function RequirementCreate({ nav }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    const nextErrors = validate(values, needsDistance);
+    const nextErrors = validate(values);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) return focusFirstError(nextErrors);
 
     setSubmitting(true);
     setServerError('');
     try {
-      const { fromPlace, toPlace, distanceKm, fromLocationId, toLocationId, ...rest } = values;
+      const { fromPlace, toPlace, fromLocationId, toLocationId, ...rest } = values;
       const created = await requirementsService.create({
         ...rest,
         ...(fromLocationId === OTHER ? { fromPlace: fromPlace.trim() } : { fromLocationId: Number(fromLocationId) }),
         ...(toLocationId === OTHER ? { toPlace: toPlace.trim() } : { toLocationId: Number(toLocationId) }),
-        ...(needsDistance ? { distanceKm: Number(distanceKm) } : {}),
         vehicleTypeId: Number(values.vehicleTypeId),
         quantityTonnes: Number(values.quantityTonnes),
       });
@@ -207,7 +218,7 @@ export default function RequirementCreate({ nav }) {
                         value={values.fromPlace}
                         onChange={handleChange}
                         error={errors.fromPlace}
-                        hint="This location will be added to the list."
+                        hint={mapHint('from', values.fromPlace)}
                         disabled={submitting}
                       />
                     ) : (
@@ -223,7 +234,7 @@ export default function RequirementCreate({ nav }) {
                         value={values.toPlace}
                         onChange={handleChange}
                         error={errors.toPlace}
-                        hint="This location will be added to the list."
+                        hint={mapHint('to', values.toPlace)}
                         disabled={submitting}
                       />
                     ) : (
@@ -232,24 +243,6 @@ export default function RequirementCreate({ nav }) {
                   </div>
                 )}
 
-                {needsDistance && (
-                  <Input
-                    label="Distance (km)"
-                    name="distanceKm"
-                    type="number"
-                    min="1"
-                    max="5000"
-                    step="1"
-                    inputMode="numeric"
-                    icon={Route}
-                    placeholder="350"
-                    value={values.distanceKm}
-                    onChange={handleChange}
-                    error={errors.distanceKm}
-                    hint="Road distance, required for a location not in the list."
-                    disabled={submitting}
-                  />
-                )}
 
                 <Input
                   label="Material"
@@ -349,13 +342,9 @@ export default function RequirementCreate({ nav }) {
             <RoutePlate
               from={nameOf(values.fromLocationId, values.fromPlace)}
               to={nameOf(values.toLocationId, values.toPlace)}
-              distanceKm={needsDistance ? (Number(values.distanceKm) > 0 ? Number(values.distanceKm) : null) : distance.km}
-              loading={!needsDistance && distance.loading}
-              note={
-                needsDistance
-                  ? 'Distance as entered for a location not in the list.'
-                  : 'Distance is estimated from map coordinates until a routing service is chosen.'
-              }
+              distanceKm={distance.km}
+              loading={distance.loading}
+              note="Distance is estimated from map coordinates until a routing service is chosen."
             />
           </div>
         )

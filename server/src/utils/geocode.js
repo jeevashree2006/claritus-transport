@@ -1,0 +1,72 @@
+/**
+ * Finds a place in India on the map (OpenStreetMap Nominatim, free, no key) so a location added from the
+ * requirement form gets a map position and its distance can be estimated like the listed cities.
+ *
+ *   geocodePlace('Oragadam, Kanchipuram') -> { latitude, longitude, state, label } | null (not found)
+ *
+ * Only the place name is sent. Nominatim's usage policy asks for at most one request a second and an
+ * identifying User-Agent, so requests are spaced out and results are kept in memory for the day.
+ * Throws AppError 503 when the map service can't be reached.
+ */
+import { AppError } from './AppError.js';
+
+const URL_BASE = process.env.GEOCODE_URL || 'https://nominatim.openstreetmap.org/search';
+const USER_AGENT = 'ClaritasTransport/1.0 (transport management)';
+const CACHE_MS = 24 * 60 * 60 * 1000;
+
+const cache = new Map(); // lower-case name -> { at, value }
+let queue = Promise.resolve();
+let lastCall = 0;
+
+/** One request at a time, at least 1.1 s apart (Nominatim allows 1 a second). */
+function throttled(fn) {
+  const run = queue.then(async () => {
+    const wait = lastCall + 1100 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastCall = Date.now();
+    return fn();
+  });
+  queue = run.catch(() => {});
+  return run;
+}
+
+export async function geocodePlace(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return null;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+
+  const params = new URLSearchParams({ q: String(name).trim(), format: 'json', limit: '1', countrycodes: 'in', addressdetails: '1' });
+  let rows;
+  try {
+    rows = await throttled(async () => {
+      const res = await fetch(`${URL_BASE}?${params}`, {
+        headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'en' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    });
+  } catch (error) {
+    console.warn(`[geocode] "${name}": ${error.message}`);
+    throw new AppError('The map service could not be reached to find this location. Try again in a moment.', 503);
+  }
+
+  const top = Array.isArray(rows) ? rows[0] : null;
+  const value = top
+    ? {
+        latitude: Number(Number(top.lat).toFixed(6)),
+        longitude: Number(Number(top.lon).toFixed(6)),
+        state: top.address?.state || null,
+        // short, readable: "Oragadam, Ambattur, Chennai, Tamil Nadu"
+        label: String(top.display_name || name)
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s && !/^\d{6}$/.test(s) && s !== 'India')
+          .slice(0, 4)
+          .join(', '),
+      }
+    : null;
+  cache.set(key, { at: Date.now(), value });
+  return value;
+}

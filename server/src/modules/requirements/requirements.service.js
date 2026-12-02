@@ -6,6 +6,7 @@
  */
 import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
+import { geocodePlace } from '../../utils/geocode.js';
 import { STAGE, STAGE_CLOSED, STAGES } from './requirements.stages.js';
 
 export const MILESTONES = Object.freeze([
@@ -155,28 +156,68 @@ export async function getLookups() {
 
 const hasPosition = (l) => l && l.latitude !== null && l.longitude !== null;
 
-export async function getDistance(fromId, toId) {
-  const found = await findActiveLocations(pool, [fromId, toId]);
-  const from = found.get(fromId);
-  const to = found.get(toId);
-  if (!from || !to) throw new AppError('Choose a valid loading location and destination.', 400);
-  // A location added from the form has no map position: the distance is entered on the form instead.
-  if (!hasPosition(from) || !hasPosition(to)) return { fromId, toId, distanceKm: null, method: 'manual' };
-  return { fromId, toId, distanceKm: estimateKm(from, to), method: 'estimate' };
+const notFoundMessage = (name) =>
+  `We couldn't find "${name}" on the map. Check the spelling, or add the district, for example "${name}, Kanchipuram".`;
+
+/** A listed location without a map position gets one from the map (and keeps it). */
+async function withPosition(db, l) {
+  if (!l || hasPosition(l)) return l;
+  const g = await geocodePlace(l.name);
+  if (!g) return l;
+  await db.query('UPDATE locations SET latitude = ?, longitude = ?, state = COALESCE(state, ?) WHERE id = ?', [g.latitude, g.longitude, g.state, l.id]);
+  return { ...l, latitude: g.latitude, longitude: g.longitude };
+}
+
+/** A location for the distance preview: by id from the list, or by name (found on the map, not saved). */
+async function previewPlace(id, name) {
+  if (id) {
+    const l = (await findActiveLocations(pool, [id])).get(id);
+    if (!l) throw new AppError('Choose a valid loading location and destination.', 400);
+    return { ...(await withPosition(pool, l)), label: l.name };
+  }
+  const [rows] = await pool.query('SELECT id, name, latitude, longitude FROM locations WHERE LOWER(name) = LOWER(?) LIMIT 1', [name]);
+  if (rows[0] && hasPosition(rows[0])) return { ...rows[0], label: rows[0].name };
+  const g = await geocodePlace(name);
+  return g ? { name, latitude: g.latitude, longitude: g.longitude, label: g.label } : { name, latitude: null, longitude: null, label: null };
+}
+
+/**
+ * Distance preview for the form: two listed locations (ids) and/or "Other location" names.
+ * Returns { distanceKm, method, from: { name, found }, to: { name, found } }; distanceKm is null
+ * when a name could not be found on the map.
+ */
+export async function getDistance({ fromId = null, toId = null, fromPlace = null, toPlace = null }) {
+  const [from, to] = await Promise.all([previewPlace(fromId, fromPlace), previewPlace(toId, toPlace)]);
+  const side = (l) => ({ name: l.name, found: hasPosition(l) ? l.label || l.name : null });
+  return {
+    distanceKm: hasPosition(from) && hasPosition(to) ? estimateKm(from, to) : null,
+    method: 'estimate',
+    from: side(from),
+    to: side(to),
+  };
 }
 
 /**
  * The location for "Other location" on the form: an existing one with the same name (any case),
- * otherwise a new one without a map position. Returns { id, name, latitude, longitude, added }.
+ * otherwise a new one placed on the map. `field` names the form field for a "not found" error.
+ * Returns { id, name, latitude, longitude, added }.
  */
-async function placeByName(conn, name, userId) {
+async function placeByName(conn, name, userId, field) {
   const [rows] = await conn.query('SELECT id, name, latitude, longitude, is_active FROM locations WHERE LOWER(name) = LOWER(?) LIMIT 1', [name]);
   if (rows[0]) {
     if (!rows[0].is_active) await conn.query('UPDATE locations SET is_active = 1 WHERE id = ?', [rows[0].id]);
-    return { ...rows[0], added: false };
+    return { ...(await withPosition(conn, rows[0])), added: false };
   }
-  const [res] = await conn.query('INSERT INTO locations (name, latitude, longitude, added_by) VALUES (?, NULL, NULL, ?)', [name, userId]);
-  return { id: res.insertId, name, latitude: null, longitude: null, added: true };
+  const g = await geocodePlace(name);
+  if (!g) throw new AppError(notFoundMessage(name), 400, { errors: { [field]: notFoundMessage(name) } });
+  const [res] = await conn.query('INSERT INTO locations (name, state, latitude, longitude, added_by) VALUES (?, ?, ?, ?, ?)', [
+    name,
+    g.state,
+    g.latitude,
+    g.longitude,
+    userId,
+  ]);
+  return { id: res.insertId, name, latitude: g.latitude, longitude: g.longitude, added: true };
 }
 
 /* ---------------------------------------------------------------- queries */
@@ -337,8 +378,10 @@ export async function createRequirement(input, userId) {
     // A location from the list (id), or "Other location" by name (added to the list)
     const ids = [input.fromLocationId, input.toLocationId].filter(Boolean);
     const listed = ids.length ? await findActiveLocations(conn, ids) : new Map();
-    const from = input.fromPlace ? await placeByName(conn, input.fromPlace, userId) : listed.get(input.fromLocationId);
-    const to = input.toPlace ? await placeByName(conn, input.toPlace, userId) : listed.get(input.toLocationId);
+    const from = input.fromPlace
+      ? await placeByName(conn, input.fromPlace, userId, 'fromPlace')
+      : await withPosition(conn, listed.get(input.fromLocationId));
+    const to = input.toPlace ? await placeByName(conn, input.toPlace, userId, 'toPlace') : await withPosition(conn, listed.get(input.toLocationId));
     if (!from || !to) throw new AppError('Choose a valid loading location and destination.', 400);
     if (from.id === to.id) {
       throw new AppError('Destination must be different from the loading location.', 400, { errors: { toLocationId: 'Choose a different place' } });
@@ -347,16 +390,11 @@ export async function createRequirement(input, userId) {
     const [vt] = await conn.query('SELECT id FROM vehicle_types WHERE id = ? AND is_active = 1', [input.vehicleTypeId]);
     if (!vt[0]) throw new AppError('Choose a valid vehicle type.', 400);
 
-    // Entered distance wins; otherwise estimated from the map positions (a new location has none).
-    let distanceKm = input.distanceKm;
-    if (!distanceKm) {
-      if (!hasPosition(from) || !hasPosition(to)) {
-        throw new AppError('Enter the distance in km for a location not in the list.', 400, {
-          errors: { distanceKm: 'Enter the distance in km' },
-        });
-      }
-      distanceKm = estimateKm(from, to);
+    // Always estimated from the map positions (a location added from the form is placed on the map first).
+    for (const [l, field] of [[from, 'fromLocationId'], [to, 'toLocationId']]) {
+      if (!hasPosition(l)) throw new AppError(notFoundMessage(l.name), 400, { errors: { [field]: notFoundMessage(l.name) } });
     }
+    const distanceKm = estimateKm(from, to);
     input.fromLocationId = from.id;
     input.toLocationId = to.id;
 
@@ -389,7 +427,7 @@ export async function createRequirement(input, userId) {
       result.insertId,
       STAGE.REQUIREMENT,
       'created',
-      `Requirement created: ${from.name} to ${to.name}, ${distanceKm} km${input.distanceKm ? ' (entered)' : ''}` +
+      `Requirement created: ${from.name} to ${to.name}, ${distanceKm} km` +
         (added.length ? `. New location added to the list: ${added.join(', ')}` : ''),
       userId
     );

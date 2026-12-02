@@ -11,9 +11,16 @@ export const requirementsService = {
     return data.data;
   },
 
-  /** { distanceKm, method } for two location ids */
-  async distance(fromId, toId) {
-    const { data } = await api.get('/requirements/distance', { params: { from: fromId, to: toId } });
+  /**
+   * { distanceKm, method, from: { name, found }, to: { name, found } }
+   * Each side is a location id from the list, or a name ("Other location") looked up on the map.
+   */
+  async distance({ fromId, toId, fromPlace, toPlace }) {
+    const params = {
+      ...(fromPlace ? { fromPlace } : { from: fromId }),
+      ...(toPlace ? { toPlace } : { to: toId }),
+    };
+    const { data } = await api.get('/requirements/distance', { params });
     return data.data;
   },
 
