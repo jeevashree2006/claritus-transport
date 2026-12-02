@@ -24,9 +24,15 @@ function isRealDate(s) {
 /** Returns { value, errors } - errors is { field: message } for the form. */
 function validateCreate(body = {}) {
   const errors = {};
+  const km = body.distanceKm === undefined || body.distanceKm === null || body.distanceKm === '' ? null : Number(body.distanceKm);
   const value = {
     fromLocationId: toId(body.fromLocationId),
     toLocationId: toId(body.toLocationId),
+    // "Other location" on the form: a location not in the list (added to it)
+    fromPlace: text(body.fromPlace).replace(/\s+/g, ' ') || null,
+    toPlace: text(body.toPlace).replace(/\s+/g, ' ') || null,
+    // required for a location without a map position; otherwise the distance is estimated
+    distanceKm: km,
     material: text(body.material),
     quantityTonnes: Number(body.quantityTonnes),
     vehicleTypeId: toId(body.vehicleTypeId),
@@ -35,10 +41,20 @@ function validateCreate(body = {}) {
     salesOrderRef: text(body.salesOrderRef) || null,
   };
 
-  if (!value.fromLocationId) errors.fromLocationId = 'Choose the loading location';
-  if (!value.toLocationId) errors.toLocationId = 'Choose the destination';
+  if (value.fromPlace) value.fromLocationId = null;
+  if (value.toPlace) value.toLocationId = null;
+  if (!value.fromLocationId && !value.fromPlace) errors.fromLocationId = 'Choose the loading location';
+  else if (value.fromPlace && (value.fromPlace.length < 2 || value.fromPlace.length > 120)) errors.fromPlace = 'Enter the loading location name (2 to 120 characters)';
+  if (!value.toLocationId && !value.toPlace) errors.toLocationId = 'Choose the destination';
+  else if (value.toPlace && (value.toPlace.length < 2 || value.toPlace.length > 120)) errors.toPlace = 'Enter the destination name (2 to 120 characters)';
   if (value.fromLocationId && value.fromLocationId === value.toLocationId) {
     errors.toLocationId = 'Destination must be different from the loading location';
+  }
+  if (value.fromPlace && value.toPlace && value.fromPlace.toLowerCase() === value.toPlace.toLowerCase()) {
+    errors.toPlace = 'Destination must be different from the loading location';
+  }
+  if (value.distanceKm !== null && !(Number.isInteger(value.distanceKm) && value.distanceKm >= 1 && value.distanceKm <= 5000)) {
+    errors.distanceKm = 'Enter the distance in whole km (1 to 5000)';
   }
   if (!value.material) errors.material = 'Enter the material';
   else if (value.material.length > 200) errors.material = 'Keep the material under 200 characters';

@@ -153,12 +153,30 @@ export async function getLookups() {
   };
 }
 
+const hasPosition = (l) => l && l.latitude !== null && l.longitude !== null;
+
 export async function getDistance(fromId, toId) {
   const found = await findActiveLocations(pool, [fromId, toId]);
   const from = found.get(fromId);
   const to = found.get(toId);
   if (!from || !to) throw new AppError('Choose a valid loading location and destination.', 400);
+  // A location added from the form has no map position: the distance is entered on the form instead.
+  if (!hasPosition(from) || !hasPosition(to)) return { fromId, toId, distanceKm: null, method: 'manual' };
   return { fromId, toId, distanceKm: estimateKm(from, to), method: 'estimate' };
+}
+
+/**
+ * The location for "Other location" on the form: an existing one with the same name (any case),
+ * otherwise a new one without a map position. Returns { id, name, latitude, longitude, added }.
+ */
+async function placeByName(conn, name, userId) {
+  const [rows] = await conn.query('SELECT id, name, latitude, longitude, is_active FROM locations WHERE LOWER(name) = LOWER(?) LIMIT 1', [name]);
+  if (rows[0]) {
+    if (!rows[0].is_active) await conn.query('UPDATE locations SET is_active = 1 WHERE id = ?', [rows[0].id]);
+    return { ...rows[0], added: false };
+  }
+  const [res] = await conn.query('INSERT INTO locations (name, latitude, longitude, added_by) VALUES (?, NULL, NULL, ?)', [name, userId]);
+  return { id: res.insertId, name, latitude: null, longitude: null, added: true };
 }
 
 /* ---------------------------------------------------------------- queries */
@@ -316,15 +334,31 @@ export async function createRequirement(input, userId) {
   try {
     await conn.beginTransaction();
 
-    const locations = await findActiveLocations(conn, [input.fromLocationId, input.toLocationId]);
-    const from = locations.get(input.fromLocationId);
-    const to = locations.get(input.toLocationId);
+    // A location from the list (id), or "Other location" by name (added to the list)
+    const ids = [input.fromLocationId, input.toLocationId].filter(Boolean);
+    const listed = ids.length ? await findActiveLocations(conn, ids) : new Map();
+    const from = input.fromPlace ? await placeByName(conn, input.fromPlace, userId) : listed.get(input.fromLocationId);
+    const to = input.toPlace ? await placeByName(conn, input.toPlace, userId) : listed.get(input.toLocationId);
     if (!from || !to) throw new AppError('Choose a valid loading location and destination.', 400);
+    if (from.id === to.id) {
+      throw new AppError('Destination must be different from the loading location.', 400, { errors: { toLocationId: 'Choose a different place' } });
+    }
 
     const [vt] = await conn.query('SELECT id FROM vehicle_types WHERE id = ? AND is_active = 1', [input.vehicleTypeId]);
     if (!vt[0]) throw new AppError('Choose a valid vehicle type.', 400);
 
-    const distanceKm = estimateKm(from, to);
+    // Entered distance wins; otherwise estimated from the map positions (a new location has none).
+    let distanceKm = input.distanceKm;
+    if (!distanceKm) {
+      if (!hasPosition(from) || !hasPosition(to)) {
+        throw new AppError('Enter the distance in km for a location not in the list.', 400, {
+          errors: { distanceKm: 'Enter the distance in km' },
+        });
+      }
+      distanceKm = estimateKm(from, to);
+    }
+    input.fromLocationId = from.id;
+    input.toLocationId = to.id;
 
     const [result] = await conn.query(
       `INSERT INTO requirements
@@ -349,7 +383,16 @@ export async function createRequirement(input, userId) {
 
     const requirementNo = `REQ-${String(result.insertId).padStart(4, '0')}`;
     await conn.query('UPDATE requirements SET requirement_no = ? WHERE id = ?', [requirementNo, result.insertId]);
-    await addHistory(conn, result.insertId, STAGE.REQUIREMENT, 'created', `Requirement created: ${from.name} to ${to.name}, ${distanceKm} km`, userId);
+    const added = [from, to].filter((l) => l.added).map((l) => l.name);
+    await addHistory(
+      conn,
+      result.insertId,
+      STAGE.REQUIREMENT,
+      'created',
+      `Requirement created: ${from.name} to ${to.name}, ${distanceKm} km${input.distanceKm ? ' (entered)' : ''}` +
+        (added.length ? `. New location added to the list: ${added.join(', ')}` : ''),
+      userId
+    );
 
     await conn.commit();
     return getRequirement(result.insertId);
