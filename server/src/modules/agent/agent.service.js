@@ -7,13 +7,18 @@
  *  no reply -> reminder after AGENT_REMINDER_AFTER_MINUTES (at most AGENT_MAX_REMINDERS)
  *  admin approves a rate (manually) -> agent asks that transporter for vehicle + driver details
  *  details arrive -> shown on the Booking step, ready to book
+ *
+ * The conversation itself (language, buttons, one question at a time, questions to the manager) is in
+ * agent.chat.js; every text the agent sends, in Tamil and English, is in agent.messages.js.
  */
 import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import * as requirements from '../requirements/requirements.service.js';
 import { STAGE } from '../requirements/requirements.stages.js';
+import * as chat from './agent.chat.js';
 import { agentConfig, isLlmEnabled, isWhatsAppTestMode, llmLabel, llmShortLabel } from './agent.config.js';
-import { readDeliveryDocument, readQuote, readTripDetails } from './agent.reader.js';
+import { choicesOf } from './agent.messages.js';
+import { readDeliveryDocument } from './agent.reader.js';
 import { selectTransporters } from './agent.selection.js';
 import { WhatsAppError, downloadMedia, last10, sendMessage } from './whatsapp.client.js';
 
@@ -33,12 +38,10 @@ const tonnes = (n) => `${Number(n).toLocaleString('en-IN', { maximumFractionDigi
 const pad2 = (n) => String(n).padStart(2, '0');
 const sqlDate = (d) =>
   d instanceof Date ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` : String(d).slice(0, 10);
-const day = (d) =>
-  new Date(`${sqlDate(d)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /* ------------------------------------------------------------------ helpers */
 
-async function loadRequirement(db, ref) {
+export async function loadRequirement(db, ref) {
   const byNo = /^REQ-\d+$/i.test(String(ref));
   const [rows] = await db.query(
     `SELECT r.id, r.requirement_no, r.from_location_id, r.to_location_id, r.distance_km, r.material, r.quantity_tonnes,
@@ -57,7 +60,7 @@ async function loadRequirement(db, ref) {
 
 const routeOf = (r) => `${r.fromName} to ${r.toName}`;
 
-function readerContext(r) {
+export function readerContext(r) {
   return {
     requirementNo: r.requirement_no,
     route: `${routeOf(r)}${r.distance_km ? ` (${r.distance_km} km)` : ''}`,
@@ -69,7 +72,7 @@ function readerContext(r) {
   };
 }
 
-async function addHistory(db, r, stage, action, message) {
+export async function addHistory(db, r, stage, action, message) {
   await db.query('INSERT INTO requirement_history (requirement_id, stage, action, message, created_by) VALUES (?, ?, ?, ?, NULL)', [
     r.id,
     stage,
@@ -86,87 +89,28 @@ async function setRun(db, requirementId, status, { basis = null, note = null } =
   );
 }
 
-/* ------------------------------------------------------------------ message texts */
+/* ------------------------------------------------------------------ queue */
 
-const TEXTS = {
-  enquiry: (r, name) => ({
-    body:
-      `Hello ${name}, new transport enquiry ${r.requirement_no} from Claritas:\n` +
-      `Route: ${routeOf(r)}${r.distance_km ? ` (${r.distance_km} km)` : ''}\n` +
-      `Material: ${r.material}, ${tonnes(r.quantity_tonnes)}\n` +
-      `Vehicle: ${r.vehicleName}\n` +
-      `Loading date: ${day(r.loading_date)}\n` +
-      'Please reply with your rate (including all charges) and whether a vehicle is available.',
-    params: [
-      r.requirement_no,
-      routeOf(r),
-      r.distance_km ? `${r.distance_km} km` : 'distance to be confirmed',
-      r.material,
-      tonnes(r.quantity_tonnes),
-      r.vehicleName,
-      day(r.loading_date),
-    ],
-  }),
-  reminder: (r) => ({
-    body:
-      `Reminder: we haven't received your rate for enquiry ${r.requirement_no} ` +
-      `(${routeOf(r)}, ${r.vehicleName}, loading ${day(r.loading_date)}). Please reply with your rate and vehicle availability.`,
-    params: [r.requirement_no, routeOf(r), day(r.loading_date)],
-  }),
-  quoteReceived: (r, amount) => ({
-    body: `Thank you, we received your rate of ${money(amount)} for ${r.requirement_no}. We'll confirm shortly.`,
-  }),
-  confirmAmount: (r, amount) => ({
-    body:
-      `Thank you. For ${r.requirement_no} (${routeOf(r)}) we received "${amount}". ` +
-      `Did you mean ${money(amount * 1000)}? Please reply with your full rate in rupees, including all charges.`,
-  }),
-  trip_request: (r, rate, again = false) => ({
-    body:
-      `${again ? 'Reminder: ' : 'Good news! '}Your rate of ${money(rate)} for ${r.requirement_no} (${routeOf(r)}) is approved. ` +
-      `Please send the vehicle number, driver name, driver mobile number and reporting time for loading on ${day(r.loading_date)}.`,
-    params: [r.requirement_no, routeOf(r), money(rate), day(r.loading_date)],
-  }),
-  missing: (r, missing) => ({
-    body: `Thank you. For ${r.requirement_no}, please also send the ${missing.join(' and ')}.`,
-  }),
-  podRequest: (r, again = false) => ({
-    body:
-      `${again ? 'Reminder: ' : ''}For ${r.requirement_no} (${routeOf(r)}), please send a clear photo or PDF of the signed and ` +
-      'stamped received copy (POD) here, showing the POD number, vehicle number, quantity, date, receiver signature and stamp.',
-    params: [r.requirement_no, routeOf(r)],
-  }),
-  podReceived: (r) => ({
-    body: `Thank you, we received the POD for ${r.requirement_no}. We will check it and confirm.`,
-  }),
-  podRejected: (r, note) => ({
-    body:
-      `The POD sent for ${r.requirement_no} (${routeOf(r)}) could not be accepted${note ? `: ${note}` : ''}. ` +
-      'Please send a clear photo of the correct signed and stamped received copy.',
-    params: [r.requirement_no, routeOf(r)],
-  }),
-  podVerified: (r) => ({
-    body: `The POD for ${r.requirement_no} (${routeOf(r)}) is verified. The payment will be processed after the final approval. Thank you.`,
-  }),
-  podWrongType: (r) => ({
-    body: `For ${r.requirement_no}, please send the POD as a photo (JPG/PNG) or a PDF.`,
-  }),
-  podTooLarge: (r) => ({
-    body: `For ${r.requirement_no}, the file is larger than 8 MB. Please send a smaller photo of the POD.`,
-  }),
-  bookingConfirmed: (r, c) => ({
-    body:
-      `Booking confirmed for ${r.requirement_no} (${routeOf(r)}): vehicle ${c.vehicle_no}, driver ${c.driver_name} (${c.driver_mobile}). ` +
-      `Please report for loading on ${day(r.loading_date)}. Thank you.`,
-  }),
-};
-
-async function queueMessage(db, { contactId, requirementId, transporterId, kind, phone, text }) {
+/**
+ * Queues one outgoing WhatsApp message. `text` comes from agent.messages.js say(): { body, params, interactive }.
+ * `lang` is the language it is written in (null for the bilingual language question).
+ */
+export async function queueMessage(db, { contactId, requirementId, transporterId, kind, phone, text, lang = null }) {
   await db.query(
     `INSERT INTO agent_messages
-       (contact_id, requirement_id, transporter_id, direction, kind, phone, body, template_params, status, next_attempt_at)
-     VALUES (?, ?, ?, 'out', ?, ?, ?, ?, 'queued', NOW())`,
-    [contactId, requirementId, transporterId, kind, phone, text.body, text.params ? JSON.stringify(text.params) : null]
+       (contact_id, requirement_id, transporter_id, direction, kind, lang, phone, body, template_params, interactive, status, next_attempt_at)
+     VALUES (?, ?, ?, 'out', ?, ?, ?, ?, ?, ?, 'queued', NOW())`,
+    [
+      contactId,
+      requirementId,
+      transporterId,
+      kind,
+      lang,
+      phone,
+      text.body,
+      text.params ? JSON.stringify(text.params) : null,
+      text.interactive ? JSON.stringify(text.interactive) : null,
+    ]
   );
   kickWorker();
 }
@@ -209,14 +153,8 @@ export async function startEnquiry(ref, { userId = null } = {}) {
            VALUES (?, ?, 'quote', ?, ?, NOW())`,
           [r.id, p.id, i + 1, p.reason]
         );
-        await queueMessage(conn, {
-          contactId: res.insertId,
-          requirementId: r.id,
-          transporterId: p.id,
-          kind: 'enquiry',
-          phone: p.whatsapp,
-          text: TEXTS.enquiry(r, p.name),
-        });
+        // The enquiry in their language, or first the language question (Tamil / English).
+        await chat.openQuoteConversation(conn, { contactId: res.insertId, r, transporterId: p.id });
       }
       await setRun(conn, r.id, 'enquiry_sent', { basis, note: why });
       await addHistory(conn, r, STAGE.ENQUIRY, 'agent_enquiry', `WhatsApp enquiry going to ${picks.map((p) => p.name).join(', ')} (${why})`);
@@ -250,7 +188,7 @@ async function hasOpenWindow(transporterId) {
 
 async function sendQueued() {
   const [due] = await pool.query(
-    `SELECT id, transporter_id, kind, phone, body, template_params, attempts FROM agent_messages
+    `SELECT id, transporter_id, kind, lang, phone, body, template_params, interactive, attempts FROM agent_messages
       WHERE direction = 'out' AND status = 'queued' AND next_attempt_at <= NOW()
       ORDER BY id LIMIT 25`
   );
@@ -260,11 +198,14 @@ async function sendQueued() {
     const attempts = m.attempts + 1;
     try {
       const params = typeof m.template_params === 'string' ? JSON.parse(m.template_params) : m.template_params;
+      const interactive = typeof m.interactive === 'string' ? JSON.parse(m.interactive) : m.interactive;
       const sent = await sendMessage({
         to: m.phone,
         body: m.body,
         kind: m.kind,
         templateParams: params,
+        interactive,
+        lang: m.lang || 'en',
         withinWindow: await hasOpenWindow(m.transporter_id),
       });
       await pool.query(
@@ -352,101 +293,46 @@ async function findContact(transporterId, { contextWaId = null, requirementId = 
 }
 
 /**
- * One incoming WhatsApp message. Stores it, finds which enquiry it answers and updates
- * the quote or trip details. Returns { stored, contactId }.
+ * One incoming WhatsApp message: a typed reply or a button tap. Stores it, finds the conversation it
+ * answers and lets agent.chat.js act on it. `buttonId` is the id of the tapped button or list row
+ * (taps can also be recognised by their title, e.g. template quick replies and simulated replies).
+ * Returns { stored, contactId, handled }.
  */
-export async function handleIncoming({ from, text, waId = null, contextWaId = null, requirementId = null }) {
+export async function handleIncoming({ from, text, waId = null, contextWaId = null, requirementId = null, buttonId = null }) {
   const body = String(text || '').trim();
   const [transporters] = await pool.query(
     "SELECT id, name, whatsapp FROM transporters WHERE RIGHT(REGEXP_REPLACE(whatsapp, '[^0-9]', ''), 10) = ? ORDER BY is_active DESC LIMIT 1",
     [last10(from)]
   );
   const t = transporters[0] || null;
-  const contact = t ? await findContact(t.id, { contextWaId, requirementId, body }) : null;
+  const tap = t ? await chat.findTap(t.id, body, buttonId) : null;
+
+  // A tap belongs to the conversation of the message it was under; typed text is matched as before.
+  let contact = null;
+  if (t && tap?.contactId) [[contact]] = await pool.query('SELECT * FROM agent_contacts WHERE id = ?', [tap.contactId]);
+  if (t && !contact && !tap) contact = await findContact(t.id, { contextWaId, requirementId, body });
+  contact = contact || null;
 
   const [ins] = await pool.query(
     `INSERT IGNORE INTO agent_messages (contact_id, requirement_id, transporter_id, direction, kind, phone, body, status, wa_message_id, status_at)
-     VALUES (?, ?, ?, 'in', 'reply', ?, ?, 'received', ?, NOW())`,
-    [contact?.id || null, contact?.requirement_id || null, t?.id || null, String(from), body || '(no text)', waId]
+     VALUES (?, ?, ?, 'in', ?, ?, ?, 'received', ?, NOW())`,
+    [contact?.id || null, contact?.requirement_id || tap?.requirementId || null, t?.id || null, tap ? 'tap' : 'reply', String(from), body || '(no text)', waId]
   );
-  if (!ins.affectedRows) return { stored: false, contactId: null }; // duplicate delivery from Meta
-  if (!contact || !body) return { stored: true, contactId: null };
+  if (!ins.affectedRows) return { stored: false, contactId: null, handled: false }; // duplicate delivery from Meta
+  if (!t || !body) return { stored: true, contactId: null, handled: false };
 
-  await withLock(contact.id, () => (contact.purpose === 'quote' ? onQuoteReply(contact.id) : onTripDetailsReply(contact.id)));
-  return { stored: true, contactId: contact.id };
-}
-
-async function contactWithMessages(contactId) {
-  const [[c]] = await pool.query('SELECT * FROM agent_contacts WHERE id = ?', [contactId]);
-  const [msgs] = await pool.query(
-    "SELECT body FROM agent_messages WHERE contact_id = ? AND direction = 'in' ORDER BY id",
-    [contactId]
-  );
-  return { c, text: msgs.map((m) => m.body).join('\n') };
-}
-
-async function onQuoteReply(contactId) {
-  const { c, text } = await contactWithMessages(contactId);
-  const r = await loadRequirement(pool, c.requirement_id);
-  const read = await readQuote(text, readerContext(r));
-  const amount = read.amount > 0 ? read.amount : null;
-  const status = amount ? 'replied' : read.intent === 'decline' ? 'declined' : 'replied';
-  await pool.query(
-    `UPDATE agent_contacts SET status = ?, replied_at = COALESCE(replied_at, NOW()), reply_text = ?, reply_summary = ?,
-            quote_amount = COALESCE(?, quote_amount), vehicle_available = ? WHERE id = ?`,
-    [status, text, read.summary, amount, read.vehicleAvailable === null ? null : Number(read.vehicleAvailable), c.id]
-  );
-  if (amount && Number(c.quote_amount) !== amount) {
-    const [[t]] = await pool.query('SELECT name, whatsapp FROM transporters WHERE id = ?', [c.transporter_id]);
-    const base = { contactId: c.id, requirementId: r.id, transporterId: c.transporter_id, phone: t.whatsapp };
-    if (amount < agentConfig.minQuoteAmount) {
-      // "56" for a full trip is almost certainly ₹56,000: don't rank it, ask them to confirm.
-      await addHistory(pool, r, STAGE.QUOTATIONS, 'agent_quote_unclear', `${t.name} wrote "${amount}" on WhatsApp; amount unclear, asked them to confirm`);
-      await pool.query('UPDATE agent_contacts SET last_asked_at = NOW() WHERE id = ?', [c.id]);
-      await queueMessage(pool, { ...base, kind: 'follow_up', text: TEXTS.confirmAmount(r, amount) });
-    } else {
-      await addHistory(pool, r, STAGE.QUOTATIONS, 'agent_quote', `${t.name} quoted ${money(amount)} on WhatsApp`);
-      await queueMessage(pool, { ...base, kind: 'ack', text: TEXTS.quoteReceived(r, amount) });
-    }
+  if (contact) {
+    await withLock(contact.id, () => chat.handleReply({ contactId: contact.id, body, tap }));
+    return { stored: true, contactId: contact.id, handled: true };
   }
+  // No open conversation: POD buttons, "Call me" and questions about a booked trip.
+  const handledFor = await withLock(`t${t.id}`, () => chat.handleNoContact({ transporterId: t.id, body, tap, requirementId }));
+  // Show the message on the trip it was about.
+  if (handledFor && ins.insertId) await pool.query('UPDATE agent_messages SET requirement_id = ? WHERE id = ? AND requirement_id IS NULL', [handledFor, ins.insertId]);
+  return { stored: true, contactId: null, handled: Boolean(handledFor) };
 }
 
 const FIELD_LABELS = { vehicle_no: 'vehicle number', driver_name: 'driver name', driver_mobile: 'driver mobile number' };
-
-async function onTripDetailsReply(contactId) {
-  const { c, text } = await contactWithMessages(contactId);
-  const r = await loadRequirement(pool, c.requirement_id);
-  const read = await readTripDetails(text, readerContext(r));
-  const merged = {
-    vehicle_no: read.vehicleNo || c.vehicle_no,
-    driver_name: read.driverName || c.driver_name,
-    driver_mobile: read.driverMobile || c.driver_mobile,
-    reporting_at: read.reportingAt ? `${read.reportingAt}:00` : c.reporting_at,
-  };
-  const missing = Object.keys(FIELD_LABELS).filter((k) => !merged[k]);
-  const wasComplete = c.status === 'replied';
-  await pool.query(
-    `UPDATE agent_contacts SET status = ?, replied_at = COALESCE(replied_at, NOW()), reply_text = ?, reply_summary = ?,
-            vehicle_no = ?, driver_name = ?, driver_mobile = ?, reporting_at = ? WHERE id = ?`,
-    [missing.length ? 'waiting' : 'replied', text, read.summary, merged.vehicle_no, merged.driver_name, merged.driver_mobile, merged.reporting_at, c.id]
-  );
-
-  const [[t]] = await pool.query('SELECT name, whatsapp FROM transporters WHERE id = ?', [c.transporter_id]);
-  const base = { contactId: c.id, requirementId: r.id, transporterId: c.transporter_id, phone: t.whatsapp };
-  if (missing.length) {
-    await pool.query('UPDATE agent_contacts SET last_asked_at = NOW() WHERE id = ?', [c.id]);
-    await queueMessage(pool, { ...base, kind: 'follow_up', text: TEXTS.missing(r, missing.map((k) => FIELD_LABELS[k])) });
-  } else if (!wasComplete) {
-    await addHistory(
-      pool,
-      r,
-      STAGE.BOOKING,
-      'agent_trip_details',
-      `${t.name} sent vehicle ${merged.vehicle_no}, driver ${merged.driver_name} (${merged.driver_mobile}) on WhatsApp`
-    );
-    kickWorker(); // autoBookVehicles books it and confirms on WhatsApp
-  }
-}
 
 /**
  * Books the vehicle through the Requirements module (same as "Book vehicle") once the approved
@@ -473,8 +359,9 @@ async function autoBookVehicles() {
           vehicleNo: c.vehicle_no,
           driverName: c.driver_name,
           driverMobile: c.driver_mobile,
+          // Wall-clock DATETIME read as UTC by the pool (timezone 'Z'): its UTC fields are the time the transporter gave.
           expectedReportingAt: at
-            ? `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}:00`
+            ? `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())} ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}:00`
             : null,
         },
         r.created_by
@@ -485,45 +372,21 @@ async function autoBookVehicles() {
     }
     await pool.query("UPDATE agent_contacts SET status = 'closed' WHERE id = ?", [c.id]);
     await addHistory(pool, r, STAGE.BOOKING, 'agent_booked', `booked vehicle ${c.vehicle_no} automatically from the WhatsApp details`);
-    await queueMessage(pool, {
-      contactId: c.id,
-      requirementId: r.id,
-      transporterId: c.transporter_id,
-      kind: 'ack',
-      phone: c.whatsapp,
-      text: TEXTS.bookingConfirmed(r, c),
-    });
+    await chat.notify(pool, { contactId: c.id, r, transporterId: c.transporter_id, key: 'bookingConfirmed', kind: 'ack', args: [r] });
   }
 }
 
 /** Reads a conversation's replies again (e.g. after a misfiled message was moved to it). */
 export async function rereadConversation(contactId) {
-  const [[c]] = await pool.query('SELECT id, purpose FROM agent_contacts WHERE id = ?', [contactId]);
+  const [[c]] = await pool.query('SELECT id FROM agent_contacts WHERE id = ?', [contactId]);
   if (!c) throw new AppError('Conversation not found.', 404);
-  await withLock(c.id, () => (c.purpose === 'quote' ? onQuoteReply(c.id) : onTripDetailsReply(c.id)));
+  await withLock(c.id, () => chat.handleReply({ contactId: c.id, body: '', tap: null, silent: true }));
 }
 
 /* ------------------------------------------------------------------ 4. reminders */
 
-async function remind(contact, r) {
-  const [[t]] = await pool.query('SELECT name, whatsapp FROM transporters WHERE id = ?', [contact.transporter_id]);
-  let text;
-  if (contact.purpose === 'quote') text = TEXTS.reminder(r);
-  else {
-    const [[a]] = await pool.query('SELECT approved_rate FROM requirement_rate_approvals WHERE requirement_id = ?', [r.id]);
-    text = TEXTS.trip_request(r, a?.approved_rate || 0, true);
-  }
-  await pool.query('UPDATE agent_contacts SET reminders_sent = reminders_sent + 1, last_asked_at = NOW() WHERE id = ?', [contact.id]);
-  await queueMessage(pool, {
-    contactId: contact.id,
-    requirementId: r.id,
-    transporterId: contact.transporter_id,
-    kind: contact.purpose === 'quote' ? 'reminder' : 'trip_request',
-    phone: t.whatsapp,
-    text,
-  });
-  return t.name;
-}
+/** The question the conversation is waiting on, again (in their language). Returns the transporter's name. */
+const remind = (contact, r) => chat.remindContact(contact, r);
 
 /** Automatic reminders for conversations with no reply. */
 async function sendDueReminders() {
@@ -642,14 +505,9 @@ async function requestTripDetails() {
     if (!res.affectedRows) continue;
     // The other transporters' quote conversations are finished.
     await pool.query("UPDATE agent_contacts SET status = 'closed' WHERE requirement_id = ? AND purpose = 'quote' AND status = 'waiting'", [r.id]);
-    await queueMessage(pool, {
-      contactId: res.insertId,
-      requirementId: r.id,
-      transporterId: row.transporter_id,
-      kind: 'trip_request',
-      phone: row.whatsapp,
-      text: TEXTS.trip_request(r, row.approved_rate),
-    });
+    // Rate approved -> the truck details, one question at a time; everyone else who quoted hears politely.
+    await chat.openTripConversation(pool, { contactId: res.insertId, r, transporterId: row.transporter_id, rate: row.approved_rate });
+    await chat.tellNotPicked(pool, r, row.transporter_id);
     await addHistory(pool, r, STAGE.BOOKING, 'agent_trip_request', `Asked ${row.name} on WhatsApp for the vehicle and driver details`);
   }
 }
@@ -790,15 +648,14 @@ export async function handleIncomingMedia({ from, waId, mediaId = null, mime, fi
   );
   if (!ins.affectedRows || !t || !r) return { stored: false, requirementId: r?.id || null };
 
-  const base = { contactId: null, requirementId: r.id, transporterId: t.id, phone: t.whatsapp };
   const type = String(mime || '').split(';')[0].trim().toLowerCase();
   if (!DOCUMENT_TYPES[type]) {
-    await queueMessage(pool, { ...base, kind: 'follow_up', text: TEXTS.podWrongType(r) });
+    await chat.notify(pool, { r, transporterId: t.id, key: 'podWrongType', kind: 'follow_up' });
     return { stored: false, requirementId: r.id };
   }
   const file = buffer ? { buffer } : await downloadMedia(mediaId);
   if (file.buffer.length > MAX_DOCUMENT_BYTES) {
-    await queueMessage(pool, { ...base, kind: 'follow_up', text: TEXTS.podTooLarge(r) });
+    await chat.notify(pool, { r, transporterId: t.id, key: 'podTooLarge', kind: 'follow_up' });
     return { stored: false, requirementId: r.id };
   }
   const documentId = await storeDocument(r, {
@@ -810,7 +667,7 @@ export async function handleIncomingMedia({ from, waId, mediaId = null, mime, fi
     caption,
     waMediaId: mediaId,
   });
-  await queueMessage(pool, { ...base, kind: 'ack', text: TEXTS.podReceived(r) });
+  await chat.notify(pool, { r, transporterId: t.id, key: 'podReceived', kind: 'ack' });
   return { stored: true, requirementId: r.id, documentId };
 }
 
@@ -866,14 +723,7 @@ async function requestPods() {
     const n = Number(asked.n);
     if (n > 0 && (!Number(asked.due) || n > agentConfig.maxReminders)) continue;
     const r = await loadRequirement(pool, row.id);
-    await queueMessage(pool, {
-      contactId: null,
-      requirementId: r.id,
-      transporterId: row.transporter_id,
-      kind: 'pod_request',
-      phone: row.whatsapp,
-      text: TEXTS.podRequest(r, n > 0),
-    });
+    await chat.notify(pool, { r, transporterId: row.transporter_id, key: 'pod_request', kind: 'pod_request', args: [r, n > 0] });
     await addHistory(
       pool,
       r,
@@ -979,12 +829,11 @@ export async function reviewDocument(ref, documentId, { status, note }, userId) 
   // Tell the transporter on WhatsApp: rejected -> send the correct copy (with the reason); verified -> thanks.
   const t = await bookedTransporter(r.id);
   if (t?.whatsapp && (d.source === 'whatsapp' || (await agentHandles(r.id)))) {
-    const base = { contactId: null, requirementId: r.id, transporterId: t.id, phone: t.whatsapp };
     if (status === 'rejected') {
-      await queueMessage(pool, { ...base, kind: 'pod_request', text: TEXTS.podRejected(r, note) });
+      await chat.notify(pool, { r, transporterId: t.id, key: 'podRejected', kind: 'pod_request', args: [r, note] });
       await addHistory(pool, r, STAGE.DELIVERY, 'agent_pod_request', `Asked ${t.name} on WhatsApp for a correct POD`);
     } else if (d.review_status !== 'verified') {
-      await queueMessage(pool, { ...base, kind: 'ack', text: TEXTS.podVerified(r) });
+      await chat.notify(pool, { r, transporterId: t.id, key: 'podVerified', kind: 'ack' });
     }
   }
   return getAgentView(r.id);
@@ -1251,11 +1100,12 @@ export async function getAgentView(ref) {
     pool.query(
       `SELECT m.contact_id, m.status, m.last_error, m.test_mode, m.kind FROM agent_messages m
         JOIN (SELECT contact_id, MAX(id) AS id FROM agent_messages WHERE requirement_id = ? AND direction = 'out'
-                 AND kind IN ('enquiry','reminder','trip_request') GROUP BY contact_id) x ON x.id = m.id`,
+                 AND kind IN ('language','enquiry','reminder','trip_request') GROUP BY contact_id) x ON x.id = m.id`,
       [r.id]
     ),
     pool.query(
-      `SELECT m.id, m.direction, m.kind, m.body, m.status, m.last_error, m.created_at AS at, t.name AS transporter
+      `SELECT m.id, m.direction, m.kind, m.lang, m.body, m.interactive, m.status, m.last_error, m.created_at AS at,
+              m.transporter_id AS transporterId, t.name AS transporter
          FROM agent_messages m LEFT JOIN transporters t ON t.id = m.transporter_id
         WHERE m.requirement_id = ? ORDER BY m.id DESC LIMIT 60`,
       [r.id]
@@ -1277,6 +1127,7 @@ export async function getAgentView(ref) {
   ]);
   const savedIds = new Set(saved.map((s) => s.transporter_id));
   const delivery = new Map(lastOut.map((m) => [m.contact_id, m]));
+  const languages = await chat.languagesOf([...new Set(contacts.map((c) => c.transporter_id))]);
   const run = runs[0] || null;
 
   const toQuote = (c) => {
@@ -1288,6 +1139,8 @@ export async function getAgentView(ref) {
       city: c.city,
       reason: c.reason,
       pickOrder: c.pick_order,
+      language: languages.get(c.transporter_id) || null, // ta | en | null (not chosen yet)
+      step: c.step, // what the chat is waiting for (language, enquiry, rate, ...)
       amount: c.quote_amount === null ? null : Number(c.quote_amount),
       vehicleAvailable: c.vehicle_available === null ? null : Boolean(c.vehicle_available),
       state:
@@ -1318,12 +1171,15 @@ export async function getAgentView(ref) {
 
   const tc = contacts.find((c) => c.purpose === 'trip_details');
   const pad = (n) => String(n).padStart(2, '0');
-  const local = (d) => (d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` : '');
+  // Wall-clock DATETIME read as UTC by the pool (timezone 'Z'): its UTC fields are the wall-clock time.
+  const local = (d) => (d ? `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` : '');
   const tripDetails = tc
     ? {
         transporterId: tc.transporter_id,
         name: tc.name,
         complete: tc.status === 'replied',
+        language: languages.get(tc.transporter_id) || null,
+        step: tc.step, // vehicle, driver, time, confirm, done
         vehicleNo: tc.vehicle_no || '',
         driverName: tc.driver_name || '',
         driverMobile: tc.driver_mobile || '',
@@ -1386,8 +1242,10 @@ export async function getAgentView(ref) {
     waitingCount: quotes.filter((q) => q.state === 'no_reply').length,
     tripDetails,
     pending: lastOut.some((m) => m.status === 'queued' || m.status === 'sending'),
-    log: log.map(({ last_error: lastError, ...m }) => ({
+    log: log.map(({ last_error: lastError, interactive, ...m }) => ({
       ...m,
+      // the buttons or list rows sent under the message (titles), so the screen can show and simulate taps
+      buttons: choicesOf(typeof interactive === 'string' ? JSON.parse(interactive) : interactive).map((b) => b.title),
       statusLabel: m.direction === 'in' ? 'Received' : labelFor({ status: m.status, last_error: lastError }),
     })),
   };
@@ -1418,6 +1276,6 @@ export async function simulateReply(ref, { transporterId, text }) {
     waId: `test-in-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     requirementId: r.id, // typed on this requirement's screen, so it answers this requirement
   });
-  if (!result.contactId) throw new AppError('The reply was stored, but there is no open enquiry for it to answer.', 409);
+  if (!result.contactId && !result.handled) throw new AppError('The reply was stored, but there is nothing open for it to answer.', 409);
   return getAgentView(r.id);
 }

@@ -515,10 +515,28 @@ function SimulateReply({ view, stage, busy, onSend }) {
   if (!people.length) return null;
   const selected = people.some((p) => p.value === who) ? who : people[0].value;
   const example = stage === STAGE.BOOKING ? 'TN 70 AB 4521, driver Murugan K, 9840011223' : 'Rate 23,500 vehicle available';
+  // The buttons under the latest message the agent sent this transporter: tap one as they would on WhatsApp.
+  const lastWithButtons = view.log.find((m) => m.direction === 'out' && String(m.transporterId) === selected && m.buttons?.length);
 
   return (
     <details className="agent-sim">
       <summary>Simulate a WhatsApp reply (test mode)</summary>
+      {lastWithButtons && (
+        <div className="agent-sim__taps" role="group" aria-label="Tap a WhatsApp button">
+          <span className="agent-sim__taps-label">Tap a button:</span>
+          {lastWithButtons.buttons.map((title) => (
+            <Button
+              key={title}
+              size="sm"
+              variant="secondary"
+              disabled={Boolean(busy)}
+              onClick={() => onSend(Number(selected), title)}
+            >
+              {title}
+            </Button>
+          ))}
+        </div>
+      )}
       <div className="agent-sim__row">
         <Select label="From" options={people} value={selected} onChange={(e) => setWho(e.target.value)} />
         <Input label="Message" icon={MessageSquare} value={text} placeholder={example} onChange={(e) => setText(e.target.value)} />
@@ -553,6 +571,13 @@ function MessageLog({ log }) {
               {formatDateTime(m.at)} · {m.statusLabel}
             </p>
             <p className="agent-log__body">{m.body}</p>
+            {m.buttons?.length > 0 && (
+              <ul className="agent-log__buttons" aria-label="Buttons sent with this message">
+                {m.buttons.map((title) => (
+                  <li key={title}>{title}</li>
+                ))}
+              </ul>
+            )}
           </li>
         ))}
       </ol>

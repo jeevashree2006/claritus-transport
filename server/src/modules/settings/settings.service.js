@@ -43,7 +43,10 @@ function parseJson(raw) {
  * definitions) is ignored, so the default is used instead of a broken value.
  */
 function storedOrDefault(def, raw) {
-  const stored = parseJson(raw);
+  let stored = parseJson(raw);
+  // MySQL returns a JSON string value already unquoted ("Ravi", "9840011223"), which JSON.parse rejects or
+  // turns into a number: for text settings that raw string is the value.
+  if (def.type === 'text' && typeof raw === 'string' && typeof stored !== 'string') stored = raw;
   if (stored === undefined) return { value: clone(def.default), overridden: false };
   const { value, error } = validateSetting(def, stored);
   if (error) return { value: clone(def.default), overridden: false };

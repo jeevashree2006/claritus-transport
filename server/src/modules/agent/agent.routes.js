@@ -75,8 +75,10 @@ webhook.post('/webhook', express.raw({ type: '*/*', limit: '2mb' }), async (req,
           m.interactive?.button_reply?.title ??
           m.interactive?.list_reply?.title ??
           (m.type ? `(${m.type} message)` : '');
+        // Which button or list row was tapped (chat buttons have our ids; template quick replies are matched by title).
+        const buttonId = m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null;
         await agent
-          .handleIncoming({ from: m.from, text, waId: m.id, contextWaId: m.context?.id || null })
+          .handleIncoming({ from: m.from, text, waId: m.id, contextWaId: m.context?.id || null, buttonId })
           .catch((e) => console.error('[agent:webhook] message:', e.message));
       }
     }

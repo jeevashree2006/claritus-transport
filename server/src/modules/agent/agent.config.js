@@ -23,8 +23,11 @@ export const agentConfig = {
     apiVersion: str('WHATSAPP_API_VERSION', 'v21.0'),
     countryCode: str('WHATSAPP_COUNTRY_CODE', '91'),
     templateLanguage: str('WHATSAPP_TEMPLATE_LANGUAGE', 'en'),
-    // Approved templates for messages sent outside WhatsApp's 24-hour reply window.
+    // Approved templates for messages sent outside WhatsApp's 24-hour reply window. Each template is
+    // registered in Meta in Tamil (ta) and English (en) under the same name, with the same quick-reply
+    // buttons as the chat sends (see docs/whatsapp-templates.md). `language` is the bilingual first question.
     templates: {
+      language: str('WHATSAPP_TEMPLATE_LANGUAGE_SELECT', 'transport_language_select'),
       enquiry: str('WHATSAPP_TEMPLATE_ENQUIRY', 'transport_enquiry'),
       reminder: str('WHATSAPP_TEMPLATE_REMINDER', 'transport_enquiry_reminder'),
       trip_request: str('WHATSAPP_TEMPLATE_TRIP_DETAILS', 'transport_trip_details'),
