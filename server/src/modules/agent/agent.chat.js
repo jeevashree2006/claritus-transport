@@ -15,7 +15,15 @@ import { pool } from '../../config/db.js';
 import { STAGE } from '../requirements/requirements.stages.js';
 import { getSetting } from '../settings/settings.service.js';
 import { agentConfig } from './agent.config.js';
-import { answerQuestion, looksLikeQuestion, tripFacts } from './agent.answer.js';
+import {
+  answerQuestion,
+  looksLikeQuestion,
+  requestedLang,
+  tripFacts,
+  understandRequest,
+  wantsCall,
+  wantsResend,
+} from './agent.answer.js';
 import { DEFAULT_LANG, LANGS, choicesOf, greetName, isoDate, money, plain, say } from './agent.messages.js';
 import { normaliseMobile, readQuote, readTripDetails } from './agent.reader.js';
 import * as svc from './agent.service.js';
@@ -185,9 +193,98 @@ async function answer(base, question, extra, { silent = false } = {}) {
   await svc.addHistory(pool, r, r.current_stage, 'agent_question', `${t.name} asked: "${String(question).slice(0, 160)}". The AI answered: "${res.answer.slice(0, 200)}"`);
 }
 
-/** Didn't understand: show the step's buttons again, once (no loop of "sorry" messages). */
-async function nudge(base, step, { silent = false } = {}) {
+// Short typed answers that mean the same as a button ("vandi irukku", "sari", "illa", "naane ottuven").
+const TYPED_YES = /^(yes|ya|yeah|yup|ok|okay|k|sari|seri|correct|confirm|done|ready|available|aama|aamam|irukku|iruku|vandi\s+irukku|vandi\s+iruku|vandi\s+ready|ஆமா|ஆமாம்|சரி|இருக்கு|வண்டி\s+இருக்கு)\b/i;
+const TYPED_NO = /^(no|nope|illa|illai|ila|vandi\s+illa|vandi\s+ila|not\s+available|nahi|இல்ல|இல்லை|வண்டி\s+இல்ல)\b/i;
+const TYPED_CHANGE = /\b(change|maathu|mathu|maathanum|mathanum|wrong|thappu|மாத்த|தப்பு)\b/i;
+const TYPED_ME = /\b(naane|nane|naan\s+(otturen|ottuven|varen)|i\s+am\s+driving|i'?m\s+driving|myself|நானே)\b/i;
+
+/** A short typed answer to the button question that is waiting, as if they had tapped it; else null. */
+function typedTap(c, body) {
+  const s = String(body || '').trim();
+  if (!s || s.split(/\s+/).length > 5 || /\d{2,}/.test(s)) return null;
+  const step = c.step || (c.purpose === 'quote' ? 'enquiry' : 'vehicle');
+  if (c.purpose === 'quote') {
+    if (step === 'enquiry') return TYPED_YES.test(s) ? 'avail_yes' : TYPED_NO.test(s) ? 'avail_no' : null;
+    if (step === 'confirm_amount' && c.quote_amount) {
+      if (TYPED_CHANGE.test(s) || TYPED_NO.test(s)) return 'amt_change';
+      if (TYPED_YES.test(s)) return `amt_yes_${Math.round(Number(c.quote_amount) * 1000)}`;
+    }
+    return null;
+  }
+  if (step === 'driver') return TYPED_ME.test(s) ? 'driver_me' : null;
+  if (step === 'confirm') return TYPED_CHANGE.test(s) || TYPED_NO.test(s) ? 'confirm_change' : TYPED_YES.test(s) ? 'confirm_ok' : null;
+  return null;
+}
+
+/** The question the conversation is waiting on, sent again (e.g. after a language change or "send again"). */
+async function resendStep({ c, r, t, lang }) {
+  if (!c || r.status !== 'open') return;
+  const base = { c, r, t, lang };
+  if (c.purpose === 'quote') {
+    if (r.current_stage !== STAGE.QUOTATIONS || c.step === 'done' || c.status === 'declined') return;
+    if (c.step === 'rate' || c.step === 'rate_typing') return send(pool, { ...base, key: 'rateAsk', args: [r, await rateStats(r)] });
+    if (c.step === 'confirm_amount' && c.quote_amount) return send(pool, { ...base, key: 'confirmAmount', args: [r, Number(c.quote_amount)] });
+    return send(pool, { ...base, key: 'enquiry', args: [r, greetName(t)], kind: 'enquiry' });
+  }
+  if (r.current_stage === STAGE.BOOKING && c.status !== 'replied') return askTripStep(c, r, t, lang);
+}
+
+/** Switches the chat to the language they asked for, says so, and asks the waiting question again in it. */
+async function switchLanguage(base, lang, body) {
+  const { r, t } = base;
+  await setLang(t.id, lang);
+  await svc.addHistory(
+    pool,
+    r,
+    r.current_stage,
+    'agent_language',
+    `${t.name} asked to continue in ${lang === 'ta' ? 'Tamil' : 'English'}${body ? ` ("${String(body).slice(0, 80)}")` : ''}`
+  );
+  await send(pool, { ...base, lang, key: 'langSwitched' });
+  await resendStep({ ...base, lang });
+}
+
+/**
+ * Typed requests that work at any step: another language, "call me", "send it again".
+ * `useLlm` also asks the LLM what an unclear message wants. Returns true when it handled the message.
+ */
+async function handleRequest(base, body, { useLlm = false } = {}) {
+  if (!body) return false;
+  const lang = requestedLang(body);
+  if (lang) {
+    await switchLanguage(base, lang, body);
+    return true;
+  }
+  if (wantsCall(body)) {
+    await callMe(base, body, 'asked for a call');
+    return true;
+  }
+  if (wantsResend(body)) {
+    await resendStep(base);
+    return true;
+  }
+  if (!useLlm) return false;
+  const req = await understandRequest(body);
+  if (req?.intent === 'change_language' && (req.language === 'ta' || req.language === 'en')) {
+    await switchLanguage(base, req.language, body);
+    return true;
+  }
+  if (req?.intent === 'call_me') {
+    await callMe(base, body, 'asked for a call');
+    return true;
+  }
+  if (req?.intent === 'resend') {
+    await resendStep(base);
+    return true;
+  }
+  return false;
+}
+
+/** Didn't understand: ask the LLM what they want; otherwise show the step's buttons again, once (no loop of "sorry" messages). */
+async function nudge(base, step, { silent = false } = {}, body = '') {
   if (silent) return;
+  if (await handleRequest(base, body, { useLlm: true })) return;
   const { c, r } = base;
   const [[last]] = await pool.query("SELECT kind FROM agent_messages WHERE contact_id = ? AND direction = 'out' ORDER BY id DESC LIMIT 1", [c.id]);
   if (last?.kind === 'nudge') return;
@@ -296,7 +393,8 @@ async function onQuote(base, body, tap, opts) {
   }
   if (!amount && read.intent === 'decline' && c.status !== 'declined') return opts.silent ? undefined : decline(base, 'Not available');
   if (read.intent === 'question' || looksLikeQuestion(body)) return answer(base, body, { stage: 'we are collecting rates for this load' }, opts);
-  if (!amount && c.step !== 'done') return nudge(base, c.step, opts);
+  if (!amount && c.step !== 'done') return nudge(base, c.step, opts, body);
+  if (!amount && !opts.silent) await handleRequest(base, body, { useLlm: true }); // e.g. "call me" after quoting
 }
 
 /* ------------------------------------------------------------------ 2. truck details (trip conversation) */
@@ -443,6 +541,8 @@ async function onTrip(base, body, tap, opts) {
     if (!changed && looksLikeQuestion(body)) {
       const [[a]] = await pool.query('SELECT approved_rate FROM requirement_rate_approvals WHERE requirement_id = ?', [r.id]);
       await answer(base, body, { approvedRate: a?.approved_rate, stage: 'rate approved, collecting the truck and driver details' }, opts);
+    } else if (!changed && !opts.silent && (await handleRequest(base, body, { useLlm: true }))) {
+      return; // language change / call / send again: handled (the waiting question was re-asked if needed)
     }
   }
   if (opts.silent) return;
@@ -463,8 +563,13 @@ export async function handleReply({ contactId, body, tap, silent = false }) {
   const r = await svc.loadRequirement(pool, c.requirement_id);
   const t = await transporterRow(c.transporter_id);
 
+  // Typed requests come first, whatever the step: "English la venum", "call pannunga", "marubadi anupunga".
+  if (!tap && body && !silent && c.step !== 'language') {
+    if (await handleRequest({ c, r, t, lang: await langOf(t.id) }, body)) return;
+  }
+
   if (tap?.id === 'lang_ta' || tap?.id === 'lang_en' || (c.step === 'language' && body)) {
-    const lang = tap?.id === 'lang_ta' ? 'ta' : tap?.id === 'lang_en' ? 'en' : detectLang(body);
+    const lang = tap?.id === 'lang_ta' ? 'ta' : tap?.id === 'lang_en' ? 'en' : requestedLang(body) || detectLang(body);
     await setLang(t.id, lang);
     await svc.addHistory(pool, r, r.current_stage, 'agent_language', `${t.name} chose ${lang === 'ta' ? 'Tamil' : 'English'} for WhatsApp`);
     if (c.step === 'language') {
@@ -480,7 +585,10 @@ export async function handleReply({ contactId, body, tap, silent = false }) {
 
   const base = { c, r, t, lang: await langOf(t.id) };
   const opts = { silent };
-  return c.purpose === 'quote' ? onQuote(base, body, tap, opts) : onTrip(base, body, tap, opts);
+  // "vandi irukku", "sari", "naane" typed instead of tapped: same as the button.
+  const typed = !tap && !silent ? typedTap(c, body) : null;
+  const effectiveTap = tap || (typed ? { id: typed, title: body, typed: true } : null);
+  return c.purpose === 'quote' ? onQuote(base, body, effectiveTap, opts) : onTrip(base, body, effectiveTap, opts);
 }
 
 /**
@@ -522,6 +630,7 @@ export async function handleNoContact({ transporterId, body, tap, requirementId 
     await callMe(base, '', 'asked for a call');
     return r.id;
   }
+  if (!tap && (await handleRequest(base, body))) return r.id; // typed language change / call request
   if (!tap && looksLikeQuestion(body)) {
     const [[x]] = await pool.query(
       `SELECT a.approved_rate, b.vehicle_no FROM requirements r

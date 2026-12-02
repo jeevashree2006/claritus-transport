@@ -38,6 +38,63 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
+/* ------------------------------------------------------------------ typed requests */
+
+/**
+ * "English la venum", "english please", "Tamil la pesunga", "தமிழ்ல சொல்லுங்க" -> 'en' | 'ta'; otherwise null.
+ * Only short messages without a rate in them count, so "rate 45000, english ok" is still read as a rate.
+ */
+export function requestedLang(text) {
+  const s = String(text || '').toLowerCase();
+  if (!s.trim() || /\d{2,}/.test(s) || s.trim().split(/\s+/).length > 8) return null;
+  const en = /\b(english|inglish|engilish|englis|eng)\b|ஆங்கில|இங்கிலீஷ்|இங்கிலிஷ்/.test(s);
+  const ta = /\b(tamil|thamil|tamizh|thamizh|tamill)\b|தமிழ்/.test(s);
+  return en && !ta ? 'en' : ta && !en ? 'ta' : null;
+}
+
+// "call pannunga", "phone pannunga", "kal pannunga", "call me", "கால் பண்ணுங்க", "koopidunga"
+const WANTS_CALL =
+  /\b(call|kal|kaal|phone|fone)\s*(pannunga|panunga|pannu|pannuga|pannungo|panna|pannalama|pandringala|seiyunga|seyyunga|me|back)\b|கால் பண்ண|போன் பண்ண|கூப்பிடுங்க|\bkoopi?dunga\b/i;
+export const wantsCall = (text) => WANTS_CALL.test(String(text || ''));
+
+// "marubadi anupunga", "send again", "details again", "திரும்ப அனுப்புங்க" (not when it carries a rate)
+const WANTS_RESEND = /\b(again|marubadi|marupadi|thirumba|thirupi|resend|repeat)\b|மறுபடி|திரும்ப/i;
+export const wantsResend = (text) => WANTS_RESEND.test(String(text || '')) && !/\d{3,}/.test(String(text || ''));
+
+const REQUEST_SCHEMA = {
+  type: 'object',
+  properties: {
+    intent: {
+      type: 'string',
+      enum: ['change_language', 'call_me', 'resend', 'question', 'other'],
+      description:
+        'change_language = wants the chat in another language; call_me = wants a phone call or to talk to a person; resend = wants the details or the last message again; question = asks for information; other = anything else',
+    },
+    language: { type: 'string', enum: ['ta', 'en', ''], description: 'For change_language: ta (Tamil) or en (English); otherwise empty' },
+  },
+  required: ['intent', 'language'],
+  additionalProperties: false,
+};
+
+/**
+ * What a transporter is asking for when neither the buttons nor the rules understood the message.
+ * Returns { intent, language } or null (no LLM, or the call failed).
+ */
+export async function understandRequest(text) {
+  if (!isLlmEnabled() || !String(text || '').trim()) return null;
+  try {
+    const out = await askLLM(
+      `A transporter wrote this on WhatsApp to the company's transport desk (English, Tamil, or Tamil in English letters):\n"""\n${text}\n"""\nWhat are they asking for?`,
+      REQUEST_SCHEMA,
+      { system: SYSTEM, maxTokens: 300 }
+    );
+    return { intent: out.intent, language: out.language || '' };
+  } catch (error) {
+    console.warn(`[agent:llm] Could not read a request: ${error.message}`);
+    return null;
+  }
+}
+
 /** Trip facts the agent may share with the transporter it is talking to. */
 export function tripFacts(r, extra = {}) {
   return [
