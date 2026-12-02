@@ -186,46 +186,74 @@ async function hasOpenWindow(transporterId) {
   return rows.length > 0;
 }
 
+// Sending: messages to different transporters go out in parallel (AGENT_SEND_PARALLEL lanes, default 5);
+// each transporter's own messages stay in order in one lane. The queue is emptied in one go (up to
+// SEND_ROUNDS x SEND_BATCH per tick) instead of 25 messages every worker interval.
+const SEND_BATCH = 200;
+const SEND_ROUNDS = 10;
+const SEND_PARALLEL = Math.max(1, Math.min(Number(process.env.AGENT_SEND_PARALLEL) || 5, 20));
+
+/** Sends one queued message. Returns false when it has to wait for a retry (the rest of its lane waits too). */
+async function sendOne(m) {
+  const [claim] = await pool.query("UPDATE agent_messages SET status = 'sending' WHERE id = ? AND status = 'queued'", [m.id]);
+  if (!claim.affectedRows) return true;
+  const attempts = m.attempts + 1;
+  try {
+    const params = typeof m.template_params === 'string' ? JSON.parse(m.template_params) : m.template_params;
+    const interactive = typeof m.interactive === 'string' ? JSON.parse(m.interactive) : m.interactive;
+    const sent = await sendMessage({
+      to: m.phone,
+      body: m.body,
+      kind: m.kind,
+      templateParams: params,
+      interactive,
+      lang: m.lang || 'en',
+      withinWindow: await hasOpenWindow(m.transporter_id),
+    });
+    await pool.query(
+      `UPDATE agent_messages SET status = 'sent', attempts = ?, wa_message_id = ?, test_mode = ?, status_at = NOW(),
+              last_error = ?, next_attempt_at = NULL WHERE id = ?`,
+      [attempts, sent.id, sent.testMode ? 1 : 0, sent.unconfirmed ? UNCONFIRMED_NOTE : null, m.id]
+    );
+    return true;
+  } catch (error) {
+    const retry = error instanceof WhatsAppError ? error.retryable : true;
+    const giveUp = !retry || attempts >= MAX_SEND_ATTEMPTS;
+    const wait = RETRY_MINUTES[Math.min(attempts - 1, RETRY_MINUTES.length - 1)];
+    await pool.query(
+      `UPDATE agent_messages SET status = ?, attempts = ?, last_error = ?, status_at = NOW(),
+              next_attempt_at = ${giveUp ? 'NULL' : 'NOW() + INTERVAL ? SECOND'} WHERE id = ?`,
+      giveUp
+        ? ['failed', attempts, String(error.message).slice(0, 300), m.id]
+        : ['queued', attempts, String(error.message).slice(0, 300), Math.round(wait * 60), m.id]
+    );
+    console.warn(`[agent] Message ${m.id} ${giveUp ? 'failed' : 'will be retried'}: ${error.message}`);
+    return giveUp; // a message waiting for a retry holds back the later ones to the same number (order matters)
+  }
+}
+
 async function sendQueued() {
-  const [due] = await pool.query(
-    `SELECT id, transporter_id, kind, lang, phone, body, template_params, interactive, attempts FROM agent_messages
-      WHERE direction = 'out' AND status = 'queued' AND next_attempt_at <= NOW()
-      ORDER BY id LIMIT 25`
-  );
-  for (const m of due) {
-    const [claim] = await pool.query("UPDATE agent_messages SET status = 'sending' WHERE id = ? AND status = 'queued'", [m.id]);
-    if (!claim.affectedRows) continue;
-    const attempts = m.attempts + 1;
-    try {
-      const params = typeof m.template_params === 'string' ? JSON.parse(m.template_params) : m.template_params;
-      const interactive = typeof m.interactive === 'string' ? JSON.parse(m.interactive) : m.interactive;
-      const sent = await sendMessage({
-        to: m.phone,
-        body: m.body,
-        kind: m.kind,
-        templateParams: params,
-        interactive,
-        lang: m.lang || 'en',
-        withinWindow: await hasOpenWindow(m.transporter_id),
-      });
-      await pool.query(
-        `UPDATE agent_messages SET status = 'sent', attempts = ?, wa_message_id = ?, test_mode = ?, status_at = NOW(),
-                last_error = ?, next_attempt_at = NULL WHERE id = ?`,
-        [attempts, sent.id, sent.testMode ? 1 : 0, sent.unconfirmed ? UNCONFIRMED_NOTE : null, m.id]
-      );
-    } catch (error) {
-      const retry = error instanceof WhatsAppError ? error.retryable : true;
-      const giveUp = !retry || attempts >= MAX_SEND_ATTEMPTS;
-      const wait = RETRY_MINUTES[Math.min(attempts - 1, RETRY_MINUTES.length - 1)];
-      await pool.query(
-        `UPDATE agent_messages SET status = ?, attempts = ?, last_error = ?, status_at = NOW(),
-                next_attempt_at = ${giveUp ? 'NULL' : 'NOW() + INTERVAL ? SECOND'} WHERE id = ?`,
-        giveUp
-          ? ['failed', attempts, String(error.message).slice(0, 300), m.id]
-          : ['queued', attempts, String(error.message).slice(0, 300), Math.round(wait * 60), m.id]
-      );
-      console.warn(`[agent] Message ${m.id} ${giveUp ? 'failed' : 'will be retried'}: ${error.message}`);
+  for (let round = 0; round < SEND_ROUNDS; round++) {
+    const [due] = await pool.query(
+      `SELECT id, transporter_id, kind, lang, phone, body, template_params, interactive, attempts FROM agent_messages
+        WHERE direction = 'out' AND status = 'queued' AND next_attempt_at <= NOW()
+        ORDER BY id LIMIT ${SEND_BATCH}`
+    );
+    if (!due.length) return;
+    // One lane per phone number, oldest message first.
+    const lanes = new Map();
+    for (const m of due) {
+      if (!lanes.has(m.phone)) lanes.set(m.phone, []);
+      lanes.get(m.phone).push(m);
     }
+    const queue = [...lanes.values()];
+    const runLane = async () => {
+      for (let lane = queue.shift(); lane; lane = queue.shift()) {
+        for (const m of lane) if (!(await sendOne(m))) break;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(SEND_PARALLEL, queue.length) }, runLane));
+    if (due.length < SEND_BATCH) return;
   }
 }
 
