@@ -11,9 +11,9 @@
 import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import * as requirements from '../requirements/requirements.service.js';
-import { STAGE } from '../requirements/requirements.stages.js';
+import { STAGE, STAGES } from '../requirements/requirements.stages.js';
 import { agentConfig, isLlmEnabled, isWhatsAppTestMode, llmLabel, llmShortLabel } from './agent.config.js';
-import { readDeliveryDocument, readQuote, readTripDetails } from './agent.reader.js';
+import { answerQuestion, readDeliveryDocument, readQuote, readTripDetails } from './agent.reader.js';
 import { selectTransporters } from './agent.selection.js';
 import { WhatsAppError, downloadMedia, last10, sendMessage } from './whatsapp.client.js';
 
@@ -370,10 +370,93 @@ export async function handleIncoming({ from, text, waId = null, contextWaId = nu
     [contact?.id || null, contact?.requirement_id || null, t?.id || null, String(from), body || '(no text)', waId]
   );
   if (!ins.affectedRows) return { stored: false, contactId: null }; // duplicate delivery from Meta
-  if (!contact || !body) return { stored: true, contactId: null };
+  if (!contact || !body) {
+    if (t && body) await replyToQuestion(t, null, body);
+    return { stored: true, contactId: null };
+  }
 
   await withLock(contact.id, () => (contact.purpose === 'quote' ? onQuoteReply(contact.id) : onTripDetailsReply(contact.id)));
+  await replyToQuestion(t, contact, body);
   return { stored: true, contactId: contact.id };
+}
+
+/* ------------------------------------------------------------------ questions from transporters */
+
+// Only an amount ("50000", "₹23,500/-", "60k", "1.2 lakh"): a rate, never a question - no LLM call needed.
+const ONLY_AMOUNT_RE = /^\s*(?:₹|rs\.?|inr)?\s*[\d.,]+\s*(?:k|thousand|lakh|lakhs|lac|l)?\s*\/?-?\s*$/i;
+
+/** What the agent knows about this transporter's enquiry, as plain lines for the question reader. */
+async function questionFacts(t, contact) {
+  const { manager } = agentConfig;
+  const lines = [`Transporter: ${t.name}`, `Manager for anything else: ${manager.name}, ${manager.mobile}`, `Today: ${day(new Date())}`];
+  if (!contact) return [...lines, 'This transporter has no open enquiry with us right now.'].join('\n');
+
+  const [[c]] = await pool.query('SELECT * FROM agent_contacts WHERE id = ?', [contact.id]);
+  const r = await loadRequirement(pool, c.requirement_id);
+  const [[extra]] = await pool.query('SELECT delivery_date FROM requirements WHERE id = ?', [r.id]);
+  const stage = STAGES.find((s) => s.no === r.current_stage);
+  lines.push(
+    `Enquiry: ${r.requirement_no}`,
+    `Route: ${routeOf(r)}${r.distance_km ? `, about ${r.distance_km} km` : ''}`,
+    `Material: ${r.material}, ${tonnes(r.quantity_tonnes)}`,
+    `Vehicle needed: ${r.vehicleName}`,
+    `Loading date: ${day(r.loading_date)}`,
+    `Delivery date: ${extra?.delivery_date ? day(extra.delivery_date) : 'not fixed yet'}`,
+    `Current step: ${r.status === 'open' ? stage?.label || 'closed' : 'closed'}`
+  );
+  if (c.purpose === 'quote') {
+    lines.push(
+      c.quote_amount
+        ? `Their quote: ${money(c.quote_amount)} (received; not approved yet - the company decides)`
+        : 'Their quote: not received yet'
+    );
+  } else {
+    lines.push(
+      'Their rate is approved and the trip is booked with them.',
+      `Vehicle details received: ${[c.vehicle_no, c.driver_name, c.driver_mobile].every(Boolean) ? `yes (${c.vehicle_no}, driver ${c.driver_name})` : 'not complete yet - we need vehicle number, driver name and driver mobile'}`
+    );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * After a transporter's message is handled as usual: if it asks something, answer it when the
+ * enquiry's details hold the answer; otherwise tell them to contact the manager.
+ */
+async function replyToQuestion(t, contact, body) {
+  if (ONLY_AMOUNT_RE.test(body)) return;
+  try {
+    const facts = await questionFacts(t, contact);
+    const q = await answerQuestion(body, facts);
+    if (!q.isQuestion) return;
+
+    const { manager } = agentConfig;
+    const reqNo = contact ? (await loadRequirement(pool, contact.requirement_id)).requirement_no : null;
+    const text = q.canAnswer
+      ? q.answer
+      : `Thank you for your message${reqNo ? ` about ${reqNo}` : ''}. For this, please contact ${manager.name} at ${manager.mobile}.`;
+    await queueMessage(pool, {
+      contactId: contact?.id || null,
+      requirementId: contact?.requirement_id || null,
+      transporterId: t.id,
+      kind: q.canAnswer ? 'answer' : 'to_manager',
+      phone: t.whatsapp,
+      text: { body: text },
+    });
+    if (contact) {
+      const r = await loadRequirement(pool, contact.requirement_id);
+      const asked = body.length > 120 ? `${body.slice(0, 117)}...` : body;
+      await addHistory(
+        pool,
+        r,
+        r.current_stage,
+        q.canAnswer ? 'agent_answered' : 'agent_to_manager',
+        q.canAnswer ? `${t.name} asked "${asked}"; answered on WhatsApp` : `${t.name} asked "${asked}"; referred to the manager (${manager.mobile})`
+      );
+    }
+  } catch (error) {
+    console.error(`[agent] Could not reply to a question from ${t.name}:`, error.message);
+  }
 }
 
 async function contactWithMessages(contactId) {
