@@ -218,7 +218,7 @@ export const SETTINGS = Object.freeze([
     key: 'whatsapp.managerPhone',
     section: 'whatsapp',
     label: 'Phone number transporters are told to call',
-    help: 'Mobile number with or without +91. Leave it empty to tell transporters “our team will call you” instead of giving a number.',
+    help: 'Mobile number with or without +91. When it is empty, AGENT_MANAGER_MOBILE from the server settings file is used; with neither, transporters are told “our team will call you”.',
     frd: 'FR-AG (WhatsApp chat)',
     usedBy: 'AI agent: WhatsApp replies to questions and “Call me”',
     type: 'text',

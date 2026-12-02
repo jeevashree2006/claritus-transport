@@ -82,13 +82,29 @@ export async function notify(db, { contactId = null, r, transporterId, key, kind
   await send(db, { c: contactId ? { id: contactId } : null, r, t, key, lang: await langOf(t.id, db), args, kind });
 }
 
-/** Settings > WhatsApp chat: who transporters are told to call. */
-async function managerContact() {
-  const [name, phone] = await Promise.all([getSetting('whatsapp.managerName'), getSetting('whatsapp.managerPhone')]);
-  const digits = String(phone || '').replace(/[^\d+]/g, '');
+const SETTINGS_DEFAULT_NAME = 'Transport manager'; // default of whatsapp.managerName
+const ENV_DUMMY_MOBILE = '9000000000'; // placeholder in .env.example (+91 90000 00000): never sent to anyone
+
+/**
+ * Who transporters are told to call. One contact, in this order:
+ *  1. Settings > WhatsApp chat (name and phone the admin set)
+ *  2. AGENT_MANAGER_NAME / AGENT_MANAGER_MOBILE in server/.env, when Settings has no phone or no name
+ *  3. no phone: transporters are told "our team will call you"
+ */
+export async function managerContact() {
+  const [setName, setPhone] = await Promise.all([getSetting('whatsapp.managerName'), getSetting('whatsapp.managerPhone')]);
+  const envName = String(process.env.AGENT_MANAGER_NAME || '').trim();
+  const envPhone = String(process.env.AGENT_MANAGER_MOBILE || '').trim();
+  const envPhoneReal = envPhone && envPhone.replace(/\D/g, '').slice(-10) !== ENV_DUMMY_MOBILE ? envPhone : '';
+
+  const phone = String(setPhone || '').trim() || envPhoneReal;
+  const nameSet = String(setName || '').trim();
+  const name = (nameSet && nameSet !== SETTINGS_DEFAULT_NAME ? nameSet : envName || nameSet) || SETTINGS_DEFAULT_NAME;
+
+  const digits = phone.replace(/[^\d+]/g, '');
   const ten = digits.replace(/\D/g, '').slice(-10);
-  const shown = !digits ? '' : ten.length === 10 ? `${digits.startsWith('+') ? '+91 ' : ''}${ten.slice(0, 5)} ${ten.slice(5)}` : String(phone).trim();
-  return { name: String(name || '').trim() || 'Transport manager', phone: shown };
+  const shown = !digits ? '' : ten.length === 10 ? `${digits.startsWith('+') ? '+91 ' : ''}${ten.slice(0, 5)} ${ten.slice(5)}` : phone;
+  return { name, phone: shown };
 }
 
 /**
