@@ -249,7 +249,11 @@ function toEntry(row) {
     id: row.uid,
     source: row.source,
     createdAt: row.created_at,
-    user: row.user_id ? { id: row.user_id, name: row.user_name, role: row.user_role } : null,
+    user: row.user_id
+      ? { id: row.user_id, name: row.user_name, role: row.user_role }
+      : String(row.action || '').startsWith('agent') || String(row.summary || '').startsWith('AI agent')
+        ? { id: null, name: 'AI agent', role: 'agent' } // steps the AI agent took on its own
+        : null,
     module: row.module,
     action: row.action,
     summary: row.summary,

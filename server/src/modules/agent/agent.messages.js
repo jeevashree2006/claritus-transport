@@ -60,6 +60,10 @@ export const day = (d, lang) => {
     : `${DAYS.en[x.getDay()]}, ${x.getDate()} ${MONTHS.en[x.getMonth()]}`;
 };
 export const money = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+
+/** "₹40,000 – ₹45,000", or just "₹73,000" when every recent rate was the same. */
+const rateRange = (stats) =>
+  Math.round(stats.min) === Math.round(stats.max) ? money(stats.min) : `${money(stats.min)} – ${money(stats.max)}`;
 const km = (r, lang) => (r.distance_km ? `${r.distance_km} ${lang === 'ta' ? 'கி.மீ' : 'km'}` : lang === 'ta' ? 'தூரம் பின்னர்' : 'distance to be confirmed');
 const qty = (r, lang) => `${Number(r.quantity_tonnes).toLocaleString('en-IN', { maximumFractionDigits: 2 })} ${lang === 'ta' ? 'டன்' : 'tonnes'}`;
 
@@ -153,8 +157,8 @@ const M = {
   rateAsk: {
     body: (lang, r, stats) =>
       lang === 'ta'
-        ? `சூப்பர் 👍 உங்க மொத்த ரேட் என்ன?${stats ? `\nஇந்த ரூட்ல சமீபத்து ரேட்: ${money(stats.min)} – ${money(stats.max)}\nகீழ ஒண்ணு தொடுங்க, இல்லனா டைப் பண்ணுங்க.` : '\nடைப் பண்ணுங்க (உதா: 45000)'}`
-        : `Great 👍 What's your total rate?${stats ? `\nRecent rates on this route: ${money(stats.min)} – ${money(stats.max)}\nTap one below, or just type it.` : '\nPlease type it (e.g. 45000)'}`,
+        ? `சூப்பர் 👍 உங்க மொத்த ரேட் என்ன?${stats ? `\nஇந்த ரூட்ல சமீபத்து ரேட்: ${rateRange(stats)}\nகீழ ஒண்ணு தொடுங்க, இல்லனா டைப் பண்ணுங்க.` : '\nடைப் பண்ணுங்க (உதா: 45000)'}`
+        : `Great 👍 What's your total rate?${stats ? `\nRecent rates on this route: ${rateRange(stats)}\nTap one below, or just type it.` : '\nPlease type it (e.g. 45000)'}`,
     interactive: (lang, r, stats) =>
       stats
         ? {

@@ -106,7 +106,9 @@ export default function RequirementDetail({ requirementRef, nav }) {
                 { label: 'Quantity', value: formatTonnes(r.quantityTonnes) },
                 { label: 'Vehicle type', value: `${r.vehicleType.name} (${r.vehicleType.capacityTonnes} t)` },
                 { label: 'Loading date', value: formatDate(r.loadingDate) },
-                { label: 'Delivery date', value: formatDate(r.deliveryDate) },
+                { label: 'Expected delivery', value: formatDate(r.deliveryDate) },
+                // When the vehicle actually reached the destination (trip follow-up milestone).
+                ...(r.milestones?.reached ? [{ label: 'Delivered on', value: formatDateTime(r.milestones.reached.at) }] : []),
                 { label: 'Sales order', value: r.salesOrderRef },
                 { label: 'Coordinator', value: r.coordinator },
               ]}

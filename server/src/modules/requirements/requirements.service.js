@@ -449,9 +449,12 @@ export function sendEnquiry(ref, { transporterIds }, userId) {
     const [found] = await conn.query('SELECT id FROM transporters WHERE id IN (?) AND is_active = 1', [transporterIds]);
     if (found.length !== transporterIds.length) throw new AppError('One of the chosen transporters is not available.', 400);
 
+    // sent_at is set explicitly: on some databases the column has no default, and the
+    // Success rate page needs it to work out each transporter's reply time.
+    const sentAt = new Date();
     await conn.query(
-      'INSERT INTO requirement_enquiry_recipients (requirement_id, transporter_id, sent_by) VALUES ?',
-      [transporterIds.map((tid) => [req.id, tid, userId])]
+      'INSERT INTO requirement_enquiry_recipients (requirement_id, transporter_id, sent_by, sent_at) VALUES ?',
+      [transporterIds.map((tid) => [req.id, tid, userId, sentAt])]
     );
     await setStage(conn, req.id, STAGE.QUOTATIONS);
     const n = transporterIds.length;

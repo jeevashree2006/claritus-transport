@@ -298,7 +298,7 @@ export default function RequirementCreate({ nav }) {
                   <Input
                     label={
                       <>
-                        Delivery date <span className="req-optional">(optional)</span>
+                        Expected delivery date <span className="req-optional">(optional)</span>
                       </>
                     }
                     name="deliveryDate"

@@ -27,7 +27,7 @@ const FIELD_LABELS = {
   whatsapp: 'WhatsApp',
 };
 
-const ROLE_LABELS = { admin: 'Administrator', md: 'Managing Director' };
+const ROLE_LABELS = { admin: 'Administrator', md: 'Managing Director', agent: 'Automatic' };
 
 /** 'enquiry_sent' -> 'Enquiry sent' */
 export function humanize(code) {
