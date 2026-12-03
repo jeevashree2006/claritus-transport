@@ -7,7 +7,7 @@ import { Alert, Button, Card, Input, Loader, PageHeader, Select } from '../../..
 import { getErrorMessage } from '../../../services/api';
 import RoutePlate from '../components/RoutePlate';
 import { getFieldErrors, requirementsService } from '../services/requirementsService';
-import { todayIso } from '../utils/format';
+import { parseAmount, todayIso } from '../utils/format';
 
 /** Dropdown value for "Other location": a location not in the list, added to it when the requirement is created. */
 const OTHER = 'other';
@@ -25,8 +25,24 @@ const EMPTY = {
   salesOrderRef: '',
 };
 
+/** 'YYYY-MM-DD' a number of days from today, in local time. */
+function isoInDays(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Quantity as typed -> tonnes rounded to 2 decimals (null when empty, NaN when not a number). */
+function quantityOf(value) {
+  const n = parseAmount(value);
+  return n === null || Number.isNaN(n) ? n : Math.round(n * 100) / 100;
+}
+
 /** Same rules as the server, so most mistakes show before submitting. */
 function validate(v) {
+  const today = todayIso();
+  const lastDay = isoInDays(365); // dates up to a year ahead
+  const quantity = quantityOf(v.quantityTonnes);
   const e = {};
   if (!v.fromLocationId) e.fromLocationId = 'Choose the loading location';
   else if (v.fromLocationId === OTHER && v.fromPlace.trim().length < 2) e.fromPlace = 'Enter the loading location name';
@@ -42,12 +58,18 @@ function validate(v) {
     e.toPlace = 'Destination must be different from the loading location';
   }
   if (!v.material.trim()) e.material = 'Enter the material';
-  if (!(Number(v.quantityTonnes) > 0)) e.quantityTonnes = 'Enter the quantity in tonnes';
-  else if (Number(v.quantityTonnes) > 1000) e.quantityTonnes = 'Quantity can be at most 1,000 tonnes';
+  if (quantity === null) e.quantityTonnes = 'Enter the quantity in tonnes';
+  else if (Number.isNaN(quantity)) e.quantityTonnes = 'Enter the quantity in numbers, e.g. 8.5';
+  else if (!(quantity > 0)) e.quantityTonnes = 'Enter the quantity in tonnes (at least 0.01)';
+  else if (quantity > 1000) e.quantityTonnes = 'Quantity can be at most 1,000 tonnes';
   if (!v.vehicleTypeId) e.vehicleTypeId = 'Choose a vehicle type';
   if (!v.loadingDate) e.loadingDate = 'Choose the loading date';
+  else if (v.loadingDate < today) e.loadingDate = 'The loading date can’t be in the past';
+  else if (v.loadingDate > lastDay) e.loadingDate = 'Choose a loading date within the next year';
   if (v.deliveryDate && v.loadingDate && v.deliveryDate < v.loadingDate) {
     e.deliveryDate = 'Delivery date can’t be before the loading date';
+  } else if (v.deliveryDate && v.deliveryDate > lastDay) {
+    e.deliveryDate = 'Choose a delivery date within the next year';
   }
   return e;
 }
@@ -154,9 +176,10 @@ export default function RequirementCreate({ nav }) {
         ...(fromLocationId === OTHER ? { fromPlace: fromPlace.trim() } : { fromLocationId: Number(fromLocationId) }),
         ...(toLocationId === OTHER ? { toPlace: toPlace.trim() } : { toLocationId: Number(toLocationId) }),
         vehicleTypeId: Number(values.vehicleTypeId),
-        quantityTonnes: Number(values.quantityTonnes),
+        quantityTonnes: quantityOf(values.quantityTonnes),
       });
-      nav.toDetail(created.requirementNo);
+      // Replace the New form in history, so Back doesn't reopen an empty form.
+      nav.toDetail(created.requirementNo, { replace: true });
     } catch (err) {
       const fieldErrors = getFieldErrors(err);
       setErrors(fieldErrors);
@@ -261,9 +284,6 @@ export default function RequirementCreate({ nav }) {
                   <Input
                     label="Quantity (tonnes)"
                     name="quantityTonnes"
-                    type="number"
-                    min="0"
-                    step="0.01"
                     inputMode="decimal"
                     icon={Weight}
                     placeholder="8"
@@ -340,13 +360,21 @@ export default function RequirementCreate({ nav }) {
               </form>
             </Card>
 
-            <RoutePlate
-              from={nameOf(values.fromLocationId, values.fromPlace)}
-              to={nameOf(values.toLocationId, values.toPlace)}
-              distanceKm={distance.km}
-              loading={distance.loading}
-              note="Distance is estimated from map coordinates until a routing service is chosen."
-            />
+            <div className="req-stack">
+              <RoutePlate
+                from={nameOf(values.fromLocationId, values.fromPlace)}
+                to={nameOf(values.toLocationId, values.toPlace)}
+                distanceKm={distance.km}
+                loading={distance.loading}
+                note="Distance is estimated from map coordinates until a routing service is chosen."
+              />
+              {distance.error && (
+                <Alert tone="warning" title="Couldn’t work out the distance">
+                  {distance.error}
+                </Alert>
+              )}
+            </div>
+
           </div>
         )
       )}

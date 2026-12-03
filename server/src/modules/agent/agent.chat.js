@@ -25,7 +25,7 @@ import {
   wantsResend,
 } from './agent.answer.js';
 import { DEFAULT_LANG, LANGS, choicesOf, greetName, isoDate, money, plain, say } from './agent.messages.js';
-import { normaliseMobile, readQuote, readTripDetails } from './agent.reader.js';
+import { normaliseMobile, readQuote, readTripDetails, ruleQuote } from './agent.reader.js';
 import * as svc from './agent.service.js';
 
 const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
@@ -234,7 +234,7 @@ function typedTap(c, body) {
   if (!s || s.split(/\s+/).length > 5 || /\d{2,}/.test(s)) return null;
   const step = c.step || (c.purpose === 'quote' ? 'enquiry' : 'vehicle');
   if (c.purpose === 'quote') {
-    if (step === 'enquiry') return TYPED_YES.test(s) ? 'avail_yes' : TYPED_NO.test(s) ? 'avail_no' : null;
+    if (step === 'enquiry' || step === 'language') return TYPED_YES.test(s) ? 'avail_yes' : TYPED_NO.test(s) ? 'avail_no' : null;
     if (step === 'confirm_amount' && c.quote_amount) {
       if (TYPED_CHANGE.test(s) || TYPED_NO.test(s)) return 'amt_change';
       if (TYPED_YES.test(s)) return `amt_yes_${Math.round(Number(c.quote_amount) * 1000)}`;
@@ -483,6 +483,8 @@ async function onQuote(base, body, tap, opts) {
     return send(pool, { ...base, key: 'rateType', args: [r] });
   }
   const picked = /^(rate|amt_yes)_(\d+)$/.exec(id);
+  // An old "Yes, ₹56,000" from an earlier question (the amount was typed again since): ignore it.
+  if (picked && id.startsWith('amt_yes_') && !['confirm_amount', 'confirm_high'].includes(c.step)) return;
   if (picked) {
     const value = Number(picked[2]);
     // "Yes, ₹56,000" on an unclear amount: still ask if that is far above the usual rate.
@@ -499,7 +501,12 @@ async function onQuote(base, body, tap, opts) {
   const read = await readQuote(text, svc.readerContext(r));
   // A bare short number ("48", "₹52") is a rate in thousands the reader may skip: treat it as an amount to confirm.
   const short = /^\s*(?:rs\.?|₹)?\s*(\d{1,3})\s*\/?-?\s*$/i.exec(body);
-  const amount = read.amount > 0 ? read.amount : short && Number(short[1]) > 0 ? Number(short[1]) : null;
+  let amount = read.amount > 0 ? read.amount : short && Number(short[1]) > 0 ? Number(short[1]) : null;
+  // After a decline the old rate is still in the conversation: only an amount in this message brings them back.
+  if (amount && c.status === 'declined' && !short) {
+    const own = read.source === 'rules' ? ruleQuote(body) : await readQuote(String(body || ''), svc.readerContext(r));
+    amount = own.amount > 0 ? own.amount : null;
+  }
   await pool.query(
     `UPDATE agent_contacts SET status = IF(status = 'waiting', 'replied', status), replied_at = COALESCE(replied_at, NOW()),
             reply_text = ?, reply_summary = ?, vehicle_available = COALESCE(?, vehicle_available) WHERE id = ?`,
@@ -734,7 +741,9 @@ export async function handleReply({ contactId, body, tap, silent = false }) {
 
   // Only a tap or the language's name ("English", "Tamil", "தமிழ்", "ஆங்கிலம்") chooses the language.
   const typedLang = c.step === 'language' && !tap && body ? requestedLang(body) : null;
-  if (c.step === 'language' && !tap && body && !typedLang && !silent && !/\d{2,}/.test(body) && !looksLikeQuestion(body)) {
+  // A decline or a yes/no ("no truck", "available") is an answer too: it's read below (in English until they choose).
+  const answersEnquiry = c.step === 'language' && !tap && body && (typedTap(c, body) || ruleQuote(body).intent === 'decline');
+  if (c.step === 'language' && !tap && body && !typedLang && !silent && !answersEnquiry && !/\d{2,}/.test(body) && !looksLikeQuestion(body)) {
     // Not a language choice (and no rate or question to read): ask the language question again, once.
     const [[last]] = await pool.query("SELECT kind FROM agent_messages WHERE contact_id = ? AND direction = 'out' ORDER BY id DESC LIMIT 1", [c.id]);
     if (last?.kind !== 'nudge') await send(pool, { c, r, t, key: 'language', lang: null, kind: 'nudge' });
@@ -754,6 +763,7 @@ export async function handleReply({ contactId, body, tap, silent = false }) {
       if (tap || !/\d{2,}/.test(body)) return;
     } else if (tap) return;
   }
+  if (answersEnquiry) c.step = 'enquiry'; // read below as the answer to the enquiry (language stays English)
 
   const base = { c, r, t, lang: await langOf(t.id) };
   const opts = { silent };

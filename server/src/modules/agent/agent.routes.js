@@ -68,6 +68,8 @@ webhook.post('/webhook', express.raw({ type: '*/*', limit: '2mb' }), async (req,
           }); // a failure is kept and retried by the worker
           continue;
         }
+        // A reaction (👍 on our message) or a system notice is not an answer: don't reply to it.
+        if (m.type === 'reaction' || m.type === 'system' || m.type === 'unsupported') continue;
         const text =
           m.text?.body ??
           m.button?.text ??

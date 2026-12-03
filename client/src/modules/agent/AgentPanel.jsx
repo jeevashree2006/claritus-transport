@@ -25,7 +25,13 @@ import {
 import { Alert, Badge, Button, Card, Input, Loader, Select } from '../../components/ui-kit';
 import { getErrorMessage } from '../../services/api';
 import { getFieldErrors, requirementsService } from '../requirements/services/requirementsService';
-import { formatDateTime, formatMoney } from '../requirements/utils/format';
+import {
+  formatDateTime,
+  formatMoney,
+  normalizeMobile,
+  parseAmount,
+  rateError as rateLimitError,
+} from '../requirements/utils/format';
 import { agentService } from './agentService';
 import TransporterCheck from './TransporterCheck';
 import useVetting, { needsReason, vettingFor } from './useVetting';
@@ -44,7 +50,6 @@ const STATE_BADGE = {
 };
 
 const VEHICLE_NO_RE = /^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{1,4}$/;
-const MOBILE_RE = /^[6-9]\d{9}$/;
 
 function minutesLabel(min) {
   if (min % 60 === 0) return `${min / 60} hour${min === 60 ? '' : 's'}`;
@@ -161,6 +166,7 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
               onRemind={() => run('remind', async () => setView(await agentService.remind(ref)), 'Reminder sent.')}
               onApprove={(q, rate, note) =>
                 run('approve', async () => {
+                  let recorded = false;
                   if (stage === STAGE.QUOTATIONS) {
                     // Unclear amounts ("56") are not real quotes; the one being approved is recorded at the rate typed.
                     const quotes = view.quotes
@@ -168,8 +174,15 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
                       .map((x) => ({ transporterId: x.transporterId, amount: x.amount }));
                     quotes.push({ transporterId: q.transporterId, amount: q.state === 'quoted' ? q.amount : rate });
                     await requirementsService.recordQuotations(ref, { quotes });
+                    recorded = true;
                   }
-                  onSaved(await requirementsService.approveRate(ref, { transporterId: q.transporterId, approvedRate: rate, note }));
+                  try {
+                    onSaved(await requirementsService.approveRate(ref, { transporterId: q.transporterId, approvedRate: rate, note }));
+                  } catch (err) {
+                    // Quotations were saved but approving failed: reload so the screen shows Rate approval.
+                    if (recorded) requirementsService.get(ref).then((fresh) => onChanged?.(fresh)).catch(() => {});
+                    throw err;
+                  }
                 })
               }
             />
@@ -254,8 +267,10 @@ function QuotesStep({ requirement, view, vetting, busy, onRemind, onApprove }) {
     setNoteError('');
   };
   const confirm = (q) => {
-    const value = Number(rate);
-    if (!(value > 0)) return setRateError('Enter the final rate');
+    // Same ₹1,000 to ₹1 crore limits as the Rate approval step.
+    const limitMsg = rateLimitError(rate, 'Enter the final rate');
+    if (limitMsg) return setRateError(limitMsg);
+    const value = parseAmount(rate);
     if (q.state === 'check' && value < view.minQuoteAmount) {
       return setRateError(`Enter the full rate in rupees (at least ${formatMoney(view.minQuoteAmount)})`);
     }
@@ -269,7 +284,7 @@ function QuotesStep({ requirement, view, vetting, busy, onRemind, onApprove }) {
           ? `Negotiated from ${formatMoney(q.amount)}`
           : '';
     const text = flagged ? `Approved despite transporter check: ${note.trim()}` : note.trim() || auto;
-    return onApprove(q, value, text.slice(0, 300));
+    return onApprove(q, value, text.slice(0, 250));
   };
 
   if (!view.quotes.length) {
@@ -359,9 +374,7 @@ function QuotesStep({ requirement, view, vetting, busy, onRemind, onApprove }) {
                   <div className="agent-quote__approve">
                     <Input
                       label="Final rate after negotiation (₹)"
-                      type="number"
-                      min="0"
-                      step="1"
+                      inputMode="decimal"
                       icon={IndianRupee}
                       value={rate}
                       onChange={(e) => {
@@ -464,11 +477,12 @@ function BookingStep({ requirement, view, busy, onRemind, onBook }) {
   };
   const submit = () => {
     const vehicleNo = values.vehicleNo.trim().toUpperCase().replace(/\s+/g, ' ');
-    const driverMobile = values.driverMobile.replace(/\D/g, '').slice(-10);
+    const driverMobile = normalizeMobile(values.driverMobile);
     const e = {};
     if (!VEHICLE_NO_RE.test(vehicleNo)) e.vehicleNo = 'Enter the vehicle number, like TN 70 AB 4521';
     if (!values.driverName.trim()) e.driverName = 'Enter the driver’s name';
-    if (!MOBILE_RE.test(driverMobile)) e.driverMobile = 'Enter a 10-digit mobile number';
+    if (!driverMobile) e.driverMobile = 'Enter a 10-digit mobile number';
+
     if (Object.keys(e).length) return setErrors(e);
     return onBook({ vehicleNo, driverName: values.driverName.trim(), driverMobile, expectedReportingAt: values.expectedReportingAt });
   };

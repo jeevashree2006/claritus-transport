@@ -98,10 +98,17 @@ export default function RequirementDetail({ requirementRef, nav }) {
         <div className="req-stack">
           <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
           <Card
-            title={r.status === 'open' && nextStage ? `Step ${nextStage.no} of 8: ${nextStage.label}` : 'Trip closed'}
+            title={
+              r.status === 'open' && nextStage
+                ? `Step ${nextStage.no} of 8: ${nextStage.label}`
+                : r.status === 'cancelled'
+                  ? 'Requirement cancelled'
+                  : 'Trip closed'
+            }
             icon={ListChecks}
           >
-            <StageAction requirement={r} onSaved={handleSaved} />
+            <StageAction requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
+
           </Card>
 
           <Card title="Requirement details" icon={ClipboardList}>

@@ -16,6 +16,14 @@ export function errorHandler(err, _req, res, _next) {
   if (err.type === 'entity.parse.failed') {
     return sendError(res, { status: 400, message: 'The request body is not valid JSON.' });
   }
+  // Body over the size limit (express.json limit)
+  if (err.type === 'entity.too.large') {
+    return sendError(res, { status: 413, message: 'The request is too large.' });
+  }
+  // A duplicate the database refused (e.g. two requests saving the same thing at once)
+  if (err.code === 'ER_DUP_ENTRY') {
+    return sendError(res, { status: 409, message: 'This was already saved. Refresh the page to see the latest.' });
+  }
 
   if (err instanceof AppError) {
     return sendError(res, { status: err.statusCode, message: err.message, data: err.details });

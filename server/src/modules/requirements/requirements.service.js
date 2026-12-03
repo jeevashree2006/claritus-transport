@@ -50,7 +50,7 @@ const refWhere = (ref) => {
 async function addHistory(conn, requirementId, stage, action, message, userId) {
   await conn.query(
     'INSERT INTO requirement_history (requirement_id, stage, action, message, created_by) VALUES (?, ?, ?, ?, ?)',
-    [requirementId, stage, action, message, userId]
+    [requirementId, stage, action, String(message).slice(0, 500), userId] // column is VARCHAR(500)
   );
 }
 
@@ -102,7 +102,8 @@ const LIST_COLUMNS = `
   DATE_FORMAT(r.loading_date, '%Y-%m-%d')  AS loading_date,
   DATE_FORMAT(r.delivery_date, '%Y-%m-%d') AS delivery_date,
   r.current_stage, r.status, r.created_at, r.updated_at,
-  cu.name AS created_by_name, co.name AS coordinator_name
+  cu.name AS created_by_name, co.name AS coordinator_name,
+  bk.vehicle_no AS vehicle_no, tr.name AS transporter_name
 `;
 
 const LIST_JOINS = `
@@ -112,6 +113,9 @@ const LIST_JOINS = `
   JOIN vehicle_types vt ON vt.id = r.vehicle_type_id
   JOIN users cu         ON cu.id = r.created_by
   LEFT JOIN users co    ON co.id = r.coordinator_id
+  LEFT JOIN requirement_rate_approvals ra ON ra.requirement_id = r.id
+  LEFT JOIN transporters tr ON tr.id = ra.transporter_id
+  LEFT JOIN requirement_bookings bk ON bk.requirement_id = r.id
 `;
 
 function toRequirement(row) {
@@ -134,6 +138,8 @@ function toRequirement(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastUpdate: row.last_message ? { message: row.last_message, at: row.last_at } : null,
+    vehicleNo: row.vehicle_no || null, // once booked (for search)
+    transporterName: row.transporter_name || null, // once the rate is approved (for search)
   };
 }
 
@@ -210,14 +216,22 @@ async function placeByName(conn, name, userId, field) {
   }
   const g = await geocodePlace(name);
   if (!g) throw new AppError(notFoundMessage(name), 400, { errors: { [field]: notFoundMessage(name) } });
-  const [res] = await conn.query('INSERT INTO locations (name, state, latitude, longitude, added_by) VALUES (?, ?, ?, ?, ?)', [
-    name,
-    g.state,
-    g.latitude,
-    g.longitude,
-    userId,
-  ]);
-  return { id: res.insertId, name, latitude: g.latitude, longitude: g.longitude, added: true };
+  try {
+    const [res] = await conn.query('INSERT INTO locations (name, state, latitude, longitude, added_by) VALUES (?, ?, ?, ?, ?)', [
+      name,
+      g.state,
+      g.latitude,
+      g.longitude,
+      userId,
+    ]);
+    return { id: res.insertId, name, latitude: g.latitude, longitude: g.longitude, added: true };
+  } catch (error) {
+    if (error.code !== 'ER_DUP_ENTRY') throw error;
+    // Someone added the same place a moment ago: use theirs (a locking read sees the committed row).
+    const [again] = await conn.query('SELECT id, name, latitude, longitude FROM locations WHERE LOWER(name) = LOWER(?) LIMIT 1 FOR UPDATE', [name]);
+    if (!again[0]) throw error;
+    return { ...(await withPosition(conn, again[0])), added: false };
+  }
 }
 
 /* ---------------------------------------------------------------- queries */
@@ -370,7 +384,25 @@ export async function getRequirement(ref) {
 
 /* ---------------------------------------------------------------- stage 1: create */
 
+async function prewarmPlaces(input) {
+  const names = [input.fromPlace, input.toPlace].filter(Boolean);
+  const ids = [input.fromLocationId, input.toLocationId].filter(Boolean);
+  const [known] = names.length
+    ? await pool.query('SELECT LOWER(name) AS n FROM locations WHERE LOWER(name) IN (?)', [names.map((n) => n.toLowerCase())])
+    : [[]];
+  const [unplaced] = ids.length
+    ? await pool.query('SELECT name FROM locations WHERE id IN (?) AND (latitude IS NULL OR longitude IS NULL)', [ids])
+    : [[]];
+  const have = new Set(known.map((k) => k.n));
+  const todo = [...names.filter((n) => !have.has(n.toLowerCase())), ...unplaced.map((u) => u.name)];
+  for (const n of todo) await geocodePlace(n).catch(() => null);
+}
+
 export async function createRequirement(input, userId) {
+  // Map lookups are slow and queued (1 a second): do them before taking a connection and opening a
+  // transaction, so a busy map service can't hold database connections. Results are cached, so the
+  // lookups inside the transaction below are instant. Errors are raised again (properly) inside.
+  await prewarmPlaces(input);
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -504,6 +536,11 @@ export function approveRate(ref, { transporterId, approvedRate, note }, userId) 
       [req.id, transporterId]
     );
     if (!quote[0]) throw new AppError('Choose a transporter who sent a quotation.', 400);
+    if (approvedRate > Number(quote[0].amount) && !note) {
+      throw new AppError('Give a reason for approving more than the quoted rate.', 400, {
+        errors: { note: `The rate is above the quote (${money(quote[0].amount)}). Say why.` },
+      });
+    }
 
     await conn.query(
       `INSERT INTO requirement_rate_approvals (requirement_id, transporter_id, quoted_amount, approved_rate, note, approved_by)
@@ -591,7 +628,7 @@ export function recordPayment(ref, { amount, utr }, userId) {
     // A payment needs the admin's final approval (given on the Payment step) and the
     // transporter's bank details approved by a second person - checked here too, not only on screen.
     const [[finalApproval]] = await conn.query(
-      'SELECT payable FROM agent_final_approvals WHERE requirement_id = ? FOR UPDATE',
+      'SELECT payable, transporter_snapshot FROM agent_final_approvals WHERE requirement_id = ? FOR UPDATE',
       [req.id]
     );
     if (!finalApproval) {
@@ -603,11 +640,30 @@ export function recordPayment(ref, { amount, utr }, userId) {
         WHERE a.requirement_id = ? FOR UPDATE`,
       [req.id]
     );
-    if (!bank || bank.bank_status !== 'approved' || !bank.account_number || !bank.ifsc || !bank.account_holder) {
+    // 'rejected' means a later change was turned down: the live (approved) details are still the ones in use.
+    const usable = ['approved', 'rejected'].includes(bank?.bank_status);
+    if (!bank || !usable || !bank.account_number || !bank.ifsc || !bank.account_holder) {
       throw new AppError(
         `${bank?.name || 'The transporter'} has no approved bank details. Approve them on the Transporters page first.`,
         409
       );
+    }
+    // The money goes to the account the final approval was given for.
+    let snap = finalApproval.transporter_snapshot;
+    if (typeof snap === 'string') {
+      try {
+        snap = JSON.parse(snap);
+      } catch {
+        snap = null;
+      }
+    }
+    const approvedBank = snap?.bank || {};
+    if (
+      approvedBank.accountNumber !== bank.account_number ||
+      String(approvedBank.ifsc || '').toUpperCase() !== String(bank.ifsc || '').toUpperCase() ||
+      approvedBank.accountHolder !== bank.account_holder
+    ) {
+      throw new AppError(`${bank.name}'s bank details changed after the final approval. Give the final approval again.`, 409);
     }
     if (Math.abs(Number(finalApproval.payable) - payable) > 0.001) {
       throw new AppError('The payable amount changed after the final approval. Ask the admin to approve it again.', 409);

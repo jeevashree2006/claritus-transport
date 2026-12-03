@@ -34,7 +34,9 @@ function parseJson(raw) {
   try {
     return JSON.parse(raw); // MariaDB returns JSON as text
   } catch {
-    return undefined;
+    // MySQL 8 returns a stored JSON string already unquoted ("Asia/Dubai", "last_30_days"), which isn't
+    // valid JSON text: that raw string is the value (it used to be dropped, so saved choices were ignored).
+    return raw;
   }
 }
 

@@ -129,15 +129,25 @@ export default function TransporterDetail({ transporterRef, nav }) {
                 <dt>Contact person</dt>
                 <dd>{transporter.contactPerson}</dd>
                 <dt>Mobile</dt>
+                {/* No number: a dash, not a link to "+91" alone. */}
                 <dd>
-                  <a href={`tel:+91${transporter.mobile}`}>{formatPhone(transporter.mobile)}</a>
+                  {transporter.mobile ? (
+                    <a href={`tel:+91${transporter.mobile}`}>{formatPhone(transporter.mobile)}</a>
+                  ) : (
+                    '–'
+                  )}
                 </dd>
                 <dt>WhatsApp</dt>
                 <dd>
-                  <a href={`https://wa.me/91${transporter.whatsapp}`} target="_blank" rel="noreferrer">
-                    {formatPhone(transporter.whatsapp)}
-                  </a>
+                  {transporter.whatsapp ? (
+                    <a href={`https://wa.me/91${transporter.whatsapp}`} target="_blank" rel="noreferrer">
+                      {formatPhone(transporter.whatsapp)}
+                    </a>
+                  ) : (
+                    '–'
+                  )}
                 </dd>
+
                 <dt>City</dt>
                 <dd>{transporter.city || '–'}</dd>
                 <dt>Address</dt>

@@ -30,7 +30,7 @@ const RUN_LABELS = {
 // DATE columns come back as Date objects at local midnight (or as strings): send 'YYYY-MM-DD'.
 const pad2 = (v) => String(v).padStart(2, '0');
 const ymd = (d) =>
-  !d ? null : d instanceof Date ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` : String(d).slice(0, 10);
+  !d ? null : d instanceof Date ? `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}` : String(d).slice(0, 10); // pool timezone is UTC
 const n = (v) => (v === null || v === undefined ? null : Number(v));
 const stageLabel = (no) => (no > 8 ? 'Closed' : STAGES.find((s) => s.no === no)?.label || '');
 

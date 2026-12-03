@@ -27,12 +27,34 @@ export function formatDay(value) {
     : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/**
+ * Typed amount -> number. Commas and spaces are ignored ('1,500' -> 1500).
+ * Returns null when empty and NaN when it isn't a plain number.
+ */
+export function parseAmount(value) {
+  const text = String(value ?? '').replace(/[,\s]/g, '');
+  if (text === '') return null;
+  return /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
+}
+
+/**
+ * Typed mobile number -> 10 digits, or '' when it isn't a valid Indian mobile.
+ * Spaces and dashes are ignored; a leading +91 / 91 (12 digits) or 0 (11 digits) is dropped.
+ */
+export function normalizeMobile(value) {
+  let digits = String(value ?? '').trim().replace(/[\s-]/g, '');
+  if (/^\+91\d{10}$/.test(digits)) digits = digits.slice(3);
+  else if (/^91\d{10}$/.test(digits)) digits = digits.slice(2);
+  else if (/^0\d{10}$/.test(digits)) digits = digits.slice(1);
+  return /^[6-9]\d{9}$/.test(digits) ? digits : '';
+}
+
 /** Rate limits the server checks too (₹1,000 to ₹1 crore). */
 export const RATE_MIN = 1000;
 export const RATE_MAX = 10000000;
 export function rateError(value, empty) {
-  const n = Number(value);
-  if (value === '' || value === undefined || value === null) return empty;
+  const n = parseAmount(value);
+  if (n === null) return empty;
   if (!Number.isFinite(n) || n <= 0) return 'Enter a valid amount';
   if (n < RATE_MIN) return 'A rate must be at least ₹1,000';
   if (n > RATE_MAX) return 'A rate can be at most ₹1 crore';

@@ -5,7 +5,7 @@ import { AppError } from '../../utils/AppError.js';
 import { sendSuccess } from '../../utils/response.js';
 import * as authService from './auth.service.js';
 import { recordAudit } from '../audit-logs/audit-logs.service.js';
-import { lockedMinutes, recordFailure, recordSuccess } from '../../utils/loginLimiter.js';
+import { lockedMinutes, recordFailure, recordSuccess, startAttempt } from '../../utils/loginLimiter.js';
 
 export async function login(req, res) {
   const username = typeof req.body?.username === 'string' ? req.body.username : '';
@@ -23,11 +23,14 @@ export async function login(req, res) {
   }
 
   let result;
+  const finished = startAttempt(ip, key);
   try {
     result = await authService.login(username, password);
+    finished();
     recordSuccess(ip, key);
   } catch (error) {
     if (error.statusCode === 401) recordFailure(ip, key);
+    finished();
     if (error.statusCode === 401 || error.statusCode === 403) {
       await recordAudit({ req, user: {}, module: 'auth', action: 'sign_in_failed', summary: 'Failed sign-in',
         recordType: 'users', recordLabel: username.trim().toLowerCase().slice(0, 150), newValues: { reason: error.message } });

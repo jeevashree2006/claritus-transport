@@ -27,7 +27,13 @@ function throttled(fn) {
     return fn();
   });
   queue = run.catch(() => {});
-  return run;
+  // Don't wait forever behind a long queue: give up after 20 s (the queued lookup still runs and is cached).
+  let timer;
+  const giveUp = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new AppError('The map service is busy. Try again in a minute.', 503)), 20000);
+    timer.unref?.();
+  });
+  return Promise.race([run, giveUp]).finally(() => clearTimeout(timer));
 }
 
 export async function geocodePlace(name) {

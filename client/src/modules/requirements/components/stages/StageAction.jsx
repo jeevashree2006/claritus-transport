@@ -2,6 +2,9 @@
  * Renders the form for the requirement's current stage.
  * Adding behaviour to a stage means editing only that stage's form.
  */
+import { useCallback } from 'react';
+import { StageReloadContext } from '../../hooks/useStageSubmit';
+import { requirementsService } from '../../services/requirementsService';
 import BookingForm from './BookingForm';
 import ClosedSummary from './ClosedSummary';
 import DeliveryForm from './DeliveryForm';
@@ -21,8 +24,23 @@ const FORMS = {
   8: PaymentForm,
 };
 
-export default function StageAction({ requirement, onSaved }) {
+export default function StageAction({ requirement, onSaved, onChanged }) {
+  const ref = requirement.requirementNo;
+  // After a 409 conflict: load the latest copy so the form shows the current stage.
+  const reload = useCallback(() => {
+    if (!onChanged) return;
+    requirementsService
+      .get(ref)
+      .then(onChanged)
+      .catch(() => {}); // the form already shows the conflict message
+  }, [ref, onChanged]);
+
   if (requirement.status !== 'open') return <ClosedSummary requirement={requirement} />;
   const Form = FORMS[requirement.currentStage];
-  return Form ? <Form requirement={requirement} onSaved={onSaved} /> : null;
+  return Form ? (
+    <StageReloadContext.Provider value={reload}>
+      <Form requirement={requirement} onSaved={onSaved} />
+    </StageReloadContext.Provider>
+  ) : null;
 }
+

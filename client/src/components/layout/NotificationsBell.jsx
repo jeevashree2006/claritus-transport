@@ -38,7 +38,8 @@ export default function NotificationsBell() {
   useEffect(() => {
     if (!allowed) return undefined;
     load();
-    const timer = setInterval(load, REFRESH_MS);
+    const timer = setInterval(() => !document.hidden && load(), REFRESH_MS); // skip while the tab is hidden
+
     return () => clearInterval(timer);
   }, [allowed, load]);
 

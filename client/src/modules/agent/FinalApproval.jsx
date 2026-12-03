@@ -7,10 +7,11 @@
  *   <FinalApproval requirementNo="REQ-0004" onChange={setFinal} />   // onChange(finalApproval)
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BadgeCheck, Building2, FileCheck2, Landmark, MessageSquare, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, Building2, Eye, EyeOff, FileCheck2, Landmark, MessageSquare, ShieldCheck } from 'lucide-react';
 import { Alert, Badge, Button, Input, Loader } from '../../components/ui-kit';
 import { getErrorMessage } from '../../services/api';
 import { formatDateTime, formatMoney } from '../requirements/utils/format';
+import { maskAccount } from '../transporters/utils/format';
 import { agentService } from './agentService';
 import './AgentPanel.css';
 
@@ -30,6 +31,7 @@ export default function FinalApproval({ requirementNo, onChange, onLoadError }) 
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [revealAccount, setRevealAccount] = useState(false); // account number is masked until shown
 
   const setData = useCallback(
     (d) => {
@@ -132,7 +134,19 @@ export default function FinalApproval({ requirementNo, onChange, onLoadError }) 
               <dt>Bank</dt>
               <dd>{t.bank.bankName || '–'}</dd>
               <dt>Account no.</dt>
-              <dd>{t.bank.accountNumber}</dd>
+              <dd>
+                {/* Masked like on the Transporters page; the eye shows the full number. */}
+                <span className="tr-mono">{revealAccount ? t.bank.accountNumber : maskAccount(t.bank.accountNumber)}</span>{' '}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={revealAccount ? EyeOff : Eye}
+                  onClick={() => setRevealAccount((r) => !r)}
+                  aria-label={revealAccount ? 'Hide account number' : 'Show account number'}
+                  title={revealAccount ? 'Hide account number' : 'Show account number'}
+                />
+              </dd>
+
               <dt>IFSC</dt>
               <dd>{t.bank.ifsc}</dd>
             </dl>

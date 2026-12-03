@@ -126,7 +126,7 @@ export async function getDashboard({ period } = {}) {
   const trips = Object.values(states).reduce((s, n) => s + n, 0);
 
   const kpis = {
-    requirements: inPeriod.length,
+    requirements: inPeriod.filter((r) => r.status !== 'cancelled').length,
     inTransit: states.in_transit,
     delivered: states.delivered,
     delayed: states.delayed,

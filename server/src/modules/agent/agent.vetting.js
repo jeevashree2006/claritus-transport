@@ -399,7 +399,9 @@ export async function flaggedForApproval(ref, transporterId) {
     return c?.status === 'check' ? c : null;
   } catch (error) {
     console.warn(`[agent:vetting] Check before approval failed for ${ref}: ${error.message}`);
-    return null;
+    // The check couldn't run: ask for a reason, as for a flagged transporter (safer than approving unchecked).
+    if (error.statusCode === 404) return null;
+    return { name: 'This transporter', status: 'check', checkFailed: true };
   }
 }
 

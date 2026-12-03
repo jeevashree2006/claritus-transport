@@ -93,6 +93,7 @@ export async function recordAudit({
     );
   } catch (error) {
     console.error('[audit] Could not write audit entry:', error.message);
+    if (conn) throw error; // part of a transaction: roll the change back rather than keep it without a log entry
   }
 }
 

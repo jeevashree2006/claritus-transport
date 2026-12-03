@@ -163,6 +163,13 @@ export default function WorkflowDetail({ requirementRef, nav }) {
         subtitle={`${r.material}, ${formatTonnes(r.quantityTonnes)} · ${r.vehicle} · loading ${formatDate(r.loadingDate)}${r.distanceKm ? ` · ${formatNumber(r.distanceKm)} km` : ''}`}
         actions={<Button variant="ghost" size="sm" icon={RefreshCw} onClick={() => setReloadKey((k) => k + 1)} aria-label="Refresh" title="Refresh" />}
       />
+      {/* A failed refresh: keep showing the last data, with the error above it. */}
+      {error && (
+        <Alert tone="danger" title="Couldn’t refresh">
+          {error}
+        </Alert>
+      )}
+
 
       <div className="aw-summary">
         <div>

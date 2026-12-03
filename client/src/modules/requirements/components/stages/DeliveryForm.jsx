@@ -6,7 +6,7 @@ import { FileCheck2, IndianRupee, MessageSquare } from 'lucide-react';
 import { Alert, Button, Input } from '../../../../components/ui-kit';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
-import { formatMoney } from '../../utils/format';
+import { formatMoney, parseAmount } from '../../utils/format';
 import DeliveryDocuments from '../../../agent/DeliveryDocuments';
 import { podInfo } from '../../../agent/useAgentDelivery';
 import './StageForms.css';
@@ -18,7 +18,8 @@ export default function DeliveryForm({ requirement, onSaved }) {
   const pod = podInfo(agentView);
   const [agentError, setAgentError] = useState(''); // the POD upload section couldn't load
   const [paperPod, setPaperPod] = useState(false); // POD checked outside the app (paper copy)
-  const canVerify = pod.verified || paperPod || Boolean(agentError);
+  // Without a verified upload (also when the upload section failed to load) the paper tickbox is required.
+  const canVerify = pod.verified || paperPod;
   const values = {
     podNumber: typed.podNumber ?? pod.podNumber,
     damageAmount: typed.damageAmount ?? '',
@@ -34,10 +35,11 @@ export default function DeliveryForm({ requirement, onSaved }) {
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    const damage = values.damageAmount === '' ? 0 : Number(values.damageAmount);
+    const damage = parseAmount(values.damageAmount) ?? 0;
     const errors = {};
     if (!values.podNumber.trim()) errors.podNumber = 'Enter the POD number';
-    if (!(damage >= 0)) errors.damageAmount = 'Enter 0 or more';
+    if (!Number.isFinite(damage)) errors.damageAmount = 'Enter the amount in numbers, e.g. 1500';
+    else if (!(damage >= 0)) errors.damageAmount = 'Enter 0 or more';
     else if (damage >= rate) errors.damageAmount = `Must be less than the freight, ${formatMoney(rate)}`;
     if (damage > 0 && !values.damageNote.trim()) errors.damageNote = 'Describe the damage or shortage';
     if (Object.keys(errors).length) return setFieldErrors(errors);
@@ -66,7 +68,7 @@ export default function DeliveryForm({ requirement, onSaved }) {
       />
       {agentError && !pod.verified && (
         <Alert tone="warning" title="POD upload isn’t available right now">
-          You can still record the delivery from the paper POD below.
+          You can still record the delivery from the paper POD: tick the box below once you’ve checked it.
         </Alert>
       )}
       {!agentError && pod.loaded && !pod.verified && !paperPod && (
@@ -76,7 +78,7 @@ export default function DeliveryForm({ requirement, onSaved }) {
             : 'Upload the signed received copy above, check it and mark it verified, or tick the box below if you checked a paper copy.'}
         </Alert>
       )}
-      {!pod.verified && !agentError && (
+      {!pod.verified && (
         <label className="stage-form__check">
           <input
             type="checkbox"
@@ -104,10 +106,9 @@ export default function DeliveryForm({ requirement, onSaved }) {
         <Input
           label="Damage or shortage (₹)"
           name="damageAmount"
-          type="number"
-          min="0"
-          step="1"
+          inputMode="decimal"
           icon={IndianRupee}
+
           placeholder="0 if none"
           value={values.damageAmount}
           onChange={handleChange}
