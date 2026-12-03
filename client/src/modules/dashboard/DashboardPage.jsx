@@ -8,19 +8,18 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Banknote,
-  ChartPie,
   CircleCheckBig,
   ClipboardList,
-  ListOrdered,
   RefreshCw,
   ShieldCheck,
   Trophy,
   Truck,
 } from 'lucide-react';
-import { Alert, Badge, Button, Card, EmptyState, PageHeader, Select, Table } from '../../components/ui-kit';
+import { Alert, Badge, Button, Card, EmptyState, Select, Table } from '../../components/ui-kit';
 import { ROLES } from '../../config/roles';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
+import ActivityChart from './components/ActivityChart';
 import AlertsList from './components/AlertsList';
 import DashboardSkeleton from './components/DashboardSkeleton';
 import DonutChart from './components/DonutChart';
@@ -85,20 +84,20 @@ export default function DashboardPage() {
     return () => clearInterval(timer);
   }, [load]);
 
+  // Zoho Books style: greeting, then a tab strip with the period and refresh on the right.
   const header = (
     <>
-    <PageHeader
-      title="Transport operations"
-      subtitle={
-        data
-          ? `Requirements, trips and settlement at a glance · updated ${formatTime(data.generatedAt)}`
-          : 'Requirements, trips and settlement at a glance'
-      }
-      actions={
-        data && (
+      <SignedInBanner user={user} />
+      <div className="dashboard__tabs">
+        <nav className="dashboard__tablist" aria-label="Dashboard views">
+          <h1 className="dashboard__tab dashboard__tab--active">Dashboard</h1>
+        </nav>
+        {data && (
           <div className="dashboard__actions">
+            <span className="dashboard__updated">Updated {formatTime(data.generatedAt)}</span>
             <Button
               variant="ghost"
+              size="sm"
               icon={RefreshCw}
               onClick={() => load(period)}
               disabled={loading}
@@ -114,10 +113,8 @@ export default function DashboardPage() {
               className="dashboard__period"
             />
           </div>
-        )
-      }
-    />
-    <SignedInBanner user={user} />
+        )}
+      </div>
     </>
   );
 
@@ -143,7 +140,7 @@ export default function DashboardPage() {
   const activity = data.activity || [];
   const periodLabel = data.period.label.toLowerCase();
   const trips = tripStatus.total;
-  const series = (key) => activity.map((bucket) => bucket[key]);
+  const periodTag = <span className="dashboard__card-period">{data.period.label}</span>;
 
   return (
     <div className={['dashboard', loading && 'dashboard--loading'].filter(Boolean).join(' ')} aria-busy={loading || undefined}>
@@ -156,10 +153,13 @@ export default function DashboardPage() {
           value={kpis.requirements}
           icon={ClipboardList}
           tone="primary"
-          series={series('requirements')}
           meter={share(trips, kpis.requirements)}
           meterLabel="of requirements have a vehicle booked"
-          caption={`${trips} booked · ${kpis.closed} closed`}
+          caption={`Created ${periodLabel}`}
+          columns={[
+            { label: 'Booked', value: trips },
+            { label: 'Closed', value: kpis.closed },
+          ]}
         />
         <KpiCard
           label="In transit"
@@ -167,10 +167,13 @@ export default function DashboardPage() {
           unit={kpis.inTransit === 1 ? 'trip' : 'trips'}
           icon={Truck}
           tone="warning"
-          series={series('inTransit')}
           meter={share(kpis.inTransit, trips)}
           meterLabel="of booked trips"
           caption={trips ? 'On the road now' : 'No trips booked yet'}
+          columns={[
+            { label: 'Of booked', value: `${share(kpis.inTransit, trips)}%` },
+            { label: 'Booked trips', value: trips },
+          ]}
         />
         <KpiCard
           label="Delivered"
@@ -178,10 +181,13 @@ export default function DashboardPage() {
           unit={kpis.delivered === 1 ? 'trip' : 'trips'}
           icon={CircleCheckBig}
           tone="success"
-          series={series('delivered')}
           meter={share(kpis.delivered, trips)}
           meterLabel="of booked trips"
           caption={trips ? 'Reached destination' : 'No trips booked yet'}
+          columns={[
+            { label: 'Of booked', value: `${share(kpis.delivered, trips)}%` },
+            { label: 'Booked trips', value: trips },
+          ]}
         />
         <KpiCard
           label="Delayed"
@@ -189,23 +195,32 @@ export default function DashboardPage() {
           unit={kpis.delayed === 1 ? 'trip' : 'trips'}
           icon={AlertTriangle}
           tone="danger"
-          series={series('delayed')}
           meter={share(kpis.delayed, trips)}
           meterLabel="of booked trips"
           caption={kpis.delayed ? 'Running late' : 'All vehicles on time'}
+          columns={[
+            { label: 'Of booked', value: `${share(kpis.delayed, trips)}%` },
+            { label: 'Booked trips', value: trips },
+          ]}
         />
       </section>
 
-      <div className="dashboard__row dashboard__row--three">
-        <Card title="Trip status" icon={ChartPie}>
+      <div className="dashboard__row">
+        <Card title="Requirements and deliveries" action={periodTag}>
+          <ActivityChart activity={activity} />
+        </Card>
+        <Card title="Trip status" action={periodTag}>
           {trips > 0 ? (
             <DonutChart segments={tripStatus.segments} total={trips} totalLabel="Trips" />
           ) : (
             <EmptyState icon={Truck} title="No trips booked" description={`No vehicle has been booked for requirements created ${periodLabel}.`} />
           )}
         </Card>
+      </div>
+
+      <div className="dashboard__row">
         {settlement && (
-          <Card title="Settlement" icon={Banknote}>
+          <Card title="Settlement" action={periodTag}>
             {settlement.trips > 0 ? (
               <SettlementPanel settlement={settlement} />
             ) : (
@@ -213,7 +228,7 @@ export default function DashboardPage() {
             )}
           </Card>
         )}
-        <Card title="Top transporters" icon={Trophy}>
+        <Card title="Top transporters" action={periodTag}>
           {topTransporters.length > 0 ? (
             <TopTransporters items={topTransporters} />
           ) : (
@@ -222,7 +237,7 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      <Card title="Requirements by stage" icon={ListOrdered}>
+      <Card title="Requirements by stage" action={periodTag}>
         <StagePipeline items={requirementsByStage} />
       </Card>
 

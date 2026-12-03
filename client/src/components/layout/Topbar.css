@@ -7,8 +7,18 @@
   gap: var(--space-3);
   height: var(--topbar-height);
   padding: 0 var(--space-8);
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
+  background: var(--color-secondary);
+  color: var(--color-on-secondary);
+  border-bottom: 1px solid var(--color-secondary);
+}
+
+/* Icon buttons sit on navy: light icons, lighter navy on hover. */
+.topbar .btn--ghost {
+  color: var(--color-on-secondary-muted);
+}
+.topbar .btn--ghost:hover {
+  background: var(--color-secondary-light);
+  color: var(--color-on-secondary);
 }
 
 .topbar__menu {
@@ -27,7 +37,7 @@
 .topbar__search-icon {
   position: absolute;
   left: var(--space-4);
-  color: var(--color-text-muted);
+  color: var(--color-on-secondary-muted);
   pointer-events: none;
 }
 
@@ -35,21 +45,21 @@
   width: 100%;
   height: var(--control-height-md);
   padding: 0 var(--space-4) 0 calc(var(--space-4) + 16px + var(--space-2));
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: var(--color-bg);
+  border: 1px solid var(--color-secondary-light);
+  border-radius: var(--radius-sm);
+  background: var(--color-secondary-light);
+  color: var(--color-on-secondary);
   font-size: var(--font-size-sm);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .topbar__search-input::placeholder {
-  color: var(--color-text-muted);
+  color: var(--color-on-secondary-muted);
 }
 
 .topbar__search-input:focus {
   outline: none;
   border-color: var(--color-primary);
-  background: var(--color-surface);
   box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
@@ -77,7 +87,7 @@
   right: 10px;
   width: 8px;
   height: 8px;
-  border: 2px solid var(--color-surface);
+  border: 2px solid var(--color-secondary);
   border-radius: 50%;
   background: var(--color-danger);
 }
@@ -87,7 +97,7 @@
   align-items: center;
   gap: var(--space-3);
   padding: 0 var(--space-2) 0 var(--space-3);
-  border-left: 1px solid var(--color-border);
+  border-left: 1px solid var(--color-secondary-light);
 }
 
 .topbar__user-text {
@@ -104,7 +114,7 @@
 
 .topbar__user-role {
   font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
+  color: var(--color-on-secondary-muted);
   white-space: nowrap;
 }
 
@@ -123,7 +133,7 @@
 
   .topbar__menu {
     display: inline-flex;
-    color: var(--color-text);
+    color: var(--color-on-secondary);
   }
 
   .topbar__search,
