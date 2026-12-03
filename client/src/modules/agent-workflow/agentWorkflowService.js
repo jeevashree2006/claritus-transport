@@ -4,7 +4,7 @@
 import { api } from '../../services/api';
 
 export const agentWorkflowService = {
-  /** { items, counts: { open, closed, all } }  status: 'open' | 'closed' | 'all' */
+  /** { items, counts: { open, closed, all } }  status: 'open' | 'closed' | 'cancelled' | 'all' */
   async list(status = 'all') {
     const { data } = await api.get('/agent-workflow', { params: { status } });
     return data.data;

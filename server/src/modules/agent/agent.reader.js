@@ -131,11 +131,14 @@ const QUOTE_SCHEMA = {
   additionalProperties: false,
 };
 
-// "Truck breakdown, can't come" from a transporter who was already approved / booked. Narrow on purpose:
+// "Truck breakdown, can't come" from a transporter who was already approved / booked. Narrow on purpose
+// ("no cancel, coming", "not cancelled" and "won't come late" are not back-outs):
 // trip answers like "can't come before 8am" or "I can't drive, driver Ravi 98400 12345" have digits and are
 // read as details instead.
-const BACKOUT_RE =
-  /\b(break\s?down|breakdown|cancel(l?ed)?|can'?t\s+(do|come|take|make|send)|cannot\s+(do|come|take|make|send)|won'?t\s+(come|do)|not\s+coming|no\s+(truck|vehicle|lorry|vandi)|backing\s+out|vandi\s+illa|varala|vara\s+mudiyathu|வண்டி\s+இல்ல|வர\s+முடியாது)\b/i;
+const BACKOUT_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}\p{N}_])(break\s?down|(?<!(?:no|not|don'?t|dont|never|illa)\s+)cancel(?:l?ed)?|can'?t\s+(?:do|come|take|make|send)|cannot\s+(?:do|come|take|make|send)|won'?t\s+(?:come|do)(?!\s+late)|not\s+coming|no\s+(?:truck|vehicle|lorry|vandi)|backing\s+out|vandi\s+illa|varala|vara\s+mudiyathu|வண்டி\s+இல்ல|வர\s+முடியாது)(?![\p{L}\p{M}\p{N}_])`,
+  'iu'
+);
 export function isBackOut(text) {
   const s = String(text || '');
   return !/\d/.test(s) && BACKOUT_RE.test(s);

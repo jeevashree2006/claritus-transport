@@ -99,5 +99,7 @@ export function dayBoundary(day, end = false) {
   if (!day) return '';
   const [y, m, d] = day.split('-').map(Number);
   const date = end ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d, 0, 0, 0, 0);
-  return Number.isNaN(date.getTime()) ? '' : date.toISOString();
+  // "2026-02-31" would roll over to March: treat it as no date.
+  if (Number.isNaN(date.getTime()) || date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return '';
+  return date.toISOString();
 }

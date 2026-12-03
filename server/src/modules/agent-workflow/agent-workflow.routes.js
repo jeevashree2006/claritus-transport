@@ -14,7 +14,7 @@ router.use(authenticate, authorize(ROLES.ADMIN, ROLES.MD));
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const status = ['open', 'closed', 'all'].includes(req.query.status) ? req.query.status : 'all';
+    const status = ['open', 'closed', 'cancelled', 'all'].includes(req.query.status) ? req.query.status : 'all';
     return sendSuccess(res, { data: await listWorkflows(status) });
   })
 );

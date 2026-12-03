@@ -34,9 +34,9 @@ const ymd = (d) =>
 const n = (v) => (v === null || v === undefined ? null : Number(v));
 const stageLabel = (no) => (no > 8 ? 'Closed' : STAGES.find((s) => s.no === no)?.label || '');
 
-/** All requirements with a one-line summary of the agent's work. status: open | closed | all */
+/** All requirements with a one-line summary of the agent's work. status: open | closed | cancelled | all */
 export async function listWorkflows(status = 'all') {
-  const where = status === 'open' ? "WHERE r.status = 'open'" : status === 'closed' ? "WHERE r.status <> 'open'" : '';
+  const where = ['open', 'closed', 'cancelled'].includes(status) ? `WHERE r.status = '${status}'` : '';
   const [rows] = await pool.query(
     `SELECT r.id, r.requirement_no, r.material, r.quantity_tonnes, r.loading_date, r.current_stage, r.status, r.created_at,
             lf.name AS from_name, lt.name AS to_name, vt.name AS vehicle,
@@ -59,10 +59,16 @@ export async function listWorkflows(status = 'all') {
       ORDER BY r.id DESC`
   );
   const [counts] = await pool.query(
-    `SELECT COUNT(*) AS all_count, SUM(status = 'open') AS open_count, SUM(status <> 'open') AS closed_count FROM requirements`
+    `SELECT COUNT(*) AS all_count, SUM(status = 'open') AS open_count, SUM(status = 'closed') AS closed_count,
+            SUM(status = 'cancelled') AS cancelled_count FROM requirements`
   );
   return {
-    counts: { all: n(counts[0].all_count) || 0, open: n(counts[0].open_count) || 0, closed: n(counts[0].closed_count) || 0 },
+    counts: {
+      all: n(counts[0].all_count) || 0,
+      open: n(counts[0].open_count) || 0,
+      closed: n(counts[0].closed_count) || 0,
+      cancelled: n(counts[0].cancelled_count) || 0,
+    },
     items: rows.map((r) => ({
       requirementNo: r.requirement_no,
       route: `${r.from_name} → ${r.to_name}`,
@@ -128,12 +134,14 @@ export async function getWorkflow(ref) {
     ),
   ]);
 
-  const current = r.status === 'open' ? r.current_stage : 9;
+  // Closed = every step done. Cancelled = stopped where it was: the steps from there on were never done.
+  const current = r.status === 'closed' ? 9 : r.current_stage;
+  const cancelled = r.status === 'cancelled';
   // History rows with no user were written by the AI agent.
   const steps = STAGES.map((s) => ({
     no: s.no,
     label: s.label,
-    state: s.no < current ? 'done' : s.no === current ? 'current' : 'upcoming',
+    state: s.no < current ? 'done' : s.no === current && !cancelled ? 'current' : 'upcoming',
     owner: STEP_ROLES[s.no].owner,
     agentRole: STEP_ROLES[s.no].agent,
     events: history
@@ -159,7 +167,7 @@ export async function getWorkflow(ref) {
       loadingDate: ymd(r.loading_date),
       deliveryDate: ymd(r.delivery_date),
       stage: r.current_stage,
-      stageLabel: stageLabel(current),
+      stageLabel: cancelled ? 'Cancelled' : stageLabel(current),
       status: r.status,
       createdAt: r.created_at,
       createdBy: r.created_by_name,

@@ -572,13 +572,18 @@ async function retryIncoming() {
       }
       // The failure came after this conversation's reply was already queued: running it again would send
       // that reply twice. (Enquiries, reminders etc. the worker sent meanwhile don't count.)
+      // Without a conversation (trip on the road, "Call me"): replies to that number of the kinds a handler sends.
       const [[replied]] = m.contact_id
         ? await pool.query(
             `SELECT id FROM agent_messages WHERE direction = 'out' AND contact_id = ? AND created_at >= ?
                 AND kind NOT IN ('enquiry', 'reminder', 'trip_request', 'pod_request', 'language') LIMIT 1`,
             [m.contact_id, m.created_at]
           )
-        : [[null]];
+        : await pool.query(
+            `SELECT id FROM agent_messages WHERE direction = 'out' AND contact_id IS NULL AND RIGHT(phone, 10) = RIGHT(?, 10)
+                AND created_at >= ? AND kind IN ('manager', 'answer', 'ack') LIMIT 1`,
+            [String(saved.retry.args.from || ''), m.created_at]
+          );
       if (replied) {
         await pool.query(
           "UPDATE agent_messages SET next_attempt_at = NULL, last_error = 'Not retried: a reply had already been sent' WHERE id = ?",

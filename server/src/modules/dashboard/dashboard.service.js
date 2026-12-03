@@ -236,6 +236,9 @@ export async function getDashboard({ period } = {}) {
        JOIN requirement_history h ON h.requirement_id = r.id AND h.action = 'agent_backed_out'
        LEFT JOIN requirement_bookings b ON b.requirement_id = r.id
       WHERE r.status = 'open' AND r.current_stage IN (5, 6) AND (b.booked_at IS NULL OR h.created_at > b.booked_at)
+        -- at Booking: only while that trip chat is still closed (they may have come back with the details)
+        AND (r.current_stage = 6 OR EXISTS (SELECT 1 FROM agent_contacts c WHERE c.requirement_id = r.id
+              AND c.purpose = 'trip_details' AND c.status = 'declined'))
       ORDER BY r.requirement_no`
   );
   // Waiting at Booking for truck details the agent can no longer chase on WhatsApp (reminders used up).

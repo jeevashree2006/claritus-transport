@@ -222,11 +222,13 @@ async function answer(base, question, extra, { silent = false } = {}) {
   await svc.addHistory(pool, r, r.current_stage, 'agent_question', `${t.name} asked: "${String(question).slice(0, 160)}". The AI answered: "${res.answer.slice(0, 200)}"`);
 }
 
+const TRUCK_NO_RE = /\b(?!rs)[A-Z]{2}[ \t-]?\d{1,2}[ \t-]?[A-Z]{1,3}[ \t-]?\d{4}\b/i;
+
 // Short typed answers that mean the same as a button ("vandi irukku", "sari", "illa", "naane ottuven").
-const TYPED_YES = /^(yes|ya|yeah|yup|ok|okay|k|sari|seri|correct|confirm|done|ready|available|aama|aamam|irukku|iruku|vandi\s+irukku|vandi\s+iruku|vandi\s+ready|ஆமா|ஆமாம்|சரி|இருக்கு|வண்டி\s+இருக்கு)\b/i;
-const TYPED_NO = /^(no|nope|illa|illai|ila|vandi\s+illa|vandi\s+ila|not\s+available|nahi|இல்ல|இல்லை|வண்டி\s+இல்ல)\b/i;
-const TYPED_CHANGE = /\b(change|maathu|mathu|maathanum|mathanum|wrong|thappu|மாத்த|தப்பு)\b/i;
-const TYPED_ME = /\b(naane|nane|naan\s+(otturen|ottuven|varen)|i\s+am\s+driving|i'?m\s+driving|myself|நானே)\b/i;
+const TYPED_YES = /^(yes|ya|yeah|yup|ok|okay|k|sari|seri|correct|confirm|done|ready|available|aama|aamam|irukku|iruku|vandi\s+irukku|vandi\s+iruku|vandi\s+ready|ஆமா|ஆமாம்|சரி|இருக்கு|வண்டி\s+இருக்கு)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_NO = /^(no|nope|illa|illai|ila|vandi\s+illa|vandi\s+ila|not\s+available|nahi|இல்ல|இல்லை|வண்டி\s+இல்ல)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_CHANGE = /(?<![\p{L}\p{M}\p{N}_])(change|maathu|mathu|maathanum|mathanum|wrong|thappu|மாத்த|தப்பு)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_ME = /(?<![\p{L}\p{M}\p{N}_])(naane|nane|naan\s+(otturen|ottuven|varen)|i\s+am\s+driving|i'?m\s+driving|myself|நானே)(?![\p{L}\p{M}\p{N}_])/iu;
 
 /** A short typed answer to the button question that is waiting, as if they had tapped it; else null. */
 function typedTap(c, body) {
@@ -659,8 +661,21 @@ async function onTrip(base, body, tap, opts) {
   const atLoading = (hhmm) => `${isoDate(r.loading_date)} ${hhmm}:00`;
 
   if (id === 'call_me') return callMe(base, '', 'asked for a call');
-  // They said earlier they can't do this trip: the conversation stays closed (the admin decides what next).
-  if (c.status === 'declined') return;
+  // They said earlier they can't do this trip. Real trip details afterwards (a truck number, a tapped button)
+  // mean they are coming after all: reopen and carry on. Anything else: they already have the manager's number.
+  if (c.status === 'declined') {
+    if (!tap && !TRUCK_NO_RE.test(String(body || ''))) return;
+    await pool.query("UPDATE agent_contacts SET status = 'waiting', reply_summary = NULL WHERE id = ?", [c.id]);
+    c = { ...c, status: 'waiting' };
+    base.c = c;
+    await svc.addHistory(
+      pool,
+      r,
+      r.current_stage,
+      'agent_back_in',
+      `${t.name} wrote again after saying they can't do the trip; collecting the truck details again (WhatsApp)`
+    );
+  }
   // "sorry, truck breakdown, can't come": typed (a tapped "No" on the summary means "change the details").
   if (!tap && body && isBackOut(body)) return backedOut(base, body, opts);
   if (id === 'confirm_ok') {

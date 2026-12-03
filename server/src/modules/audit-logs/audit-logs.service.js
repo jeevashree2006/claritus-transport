@@ -14,6 +14,7 @@
  * There is intentionally no update or delete here; the table's triggers refuse both.
  */
 import { pool } from '../../config/db.js';
+import { AppError } from '../../utils/AppError.js';
 import { STAGES } from '../requirements/requirements.stages.js';
 
 const MAX_PAGE_SIZE = 100;
@@ -192,18 +193,20 @@ const UNIFIED_SOURCE = `
     LEFT JOIN roles r ON r.id = u.role_id
 `;
 
-function parseDate(value) {
-  if (!value || typeof value !== 'string') return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+function parseDate(value, name) {
+  if (value === undefined || value === null || value === '') return null;
+  const date = typeof value === 'string' ? new Date(value) : new Date(NaN);
+  if (Number.isNaN(date.getTime())) throw new AppError(`"${name}" is not a valid date`, 400);
+  return date;
 }
 
 function buildWhere(filters = {}) {
   const clauses = [];
   const params = [];
 
-  const from = parseDate(filters.from);
-  const to = parseDate(filters.to);
+  const from = parseDate(filters.from, 'from');
+  const to = parseDate(filters.to, 'to');
+  if (from && to && from > to) throw new AppError('"From" must be on or before "To"', 400);
   if (from) {
     clauses.push('x.created_at >= ?');
     params.push(from);

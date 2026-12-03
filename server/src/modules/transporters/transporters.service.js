@@ -252,7 +252,8 @@ export async function listTransporters({ search = '', status = 'all', bank = '' 
     const codeId = /^tr\d+$/i.test(term) ? parseRef(term) : null;
     const parts = ['t.name LIKE ?', 't.city LIKE ?', 't.contact_person LIKE ?'];
     params.push(like, like, like);
-    if (digits.length >= 3) {
+    // "TR0005" is a code, not part of a phone number.
+    if (digits.length >= 3 && !codeId) {
       parts.push('t.mobile LIKE ?', 't.whatsapp LIKE ?');
       params.push(`%${digits}%`, `%${digits}%`);
     }
@@ -378,6 +379,9 @@ export async function getTransporter(ref) {
                            WHERE q.requirement_id = e.requirement_id AND q.transporter_id = e.transporter_id)) AS replied,
               SUM(NOT EXISTS (SELECT 1 FROM requirement_quotations q
                                WHERE q.requirement_id = e.requirement_id AND q.transporter_id = e.transporter_id)
+                  AND NOT EXISTS (SELECT 1 FROM agent_contacts ac WHERE ac.requirement_id = e.requirement_id
+                                   AND ac.transporter_id = e.transporter_id AND ac.purpose = 'quote'
+                                   AND ac.status IN ('replied', 'declined'))
                   AND r.current_stage = 3 AND r.status = 'open') AS awaitingReply
          FROM requirement_enquiry_recipients e
          JOIN requirements r ON r.id = e.requirement_id

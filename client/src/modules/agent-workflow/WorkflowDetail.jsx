@@ -174,14 +174,14 @@ export default function WorkflowDetail({ requirementRef, nav }) {
       <div className="aw-summary">
         <div>
           <span className="aw-summary__label">Progress</span>
-          <span className="aw-summary__value">{r.status === 'open' ? `${done} of 8 steps done` : 'Closed'}</span>
+          <span className="aw-summary__value">{r.status === 'open' ? `${done} of 8 steps done` : r.status === 'cancelled' ? `Cancelled after ${done} of 8 steps` : 'Closed'}</span>
           <span className="aw-progress" aria-hidden="true">
             <span style={{ width: `${(done / 8) * 100}%` }} />
           </span>
         </div>
         <div>
           <span className="aw-summary__label">Now at</span>
-          <span className="aw-summary__value">{r.status === 'open' ? `${r.stage}. ${r.stageLabel}` : 'Paid and closed'}</span>
+          <span className="aw-summary__value">{r.status === 'open' ? `${r.stage}. ${r.stageLabel}` : r.status === 'cancelled' ? 'Cancelled' : 'Paid and closed'}</span>
         </div>
         <div>
           <span className="aw-summary__label">AI agent</span>

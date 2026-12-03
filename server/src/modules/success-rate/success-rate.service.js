@@ -84,12 +84,14 @@ export async function getReport({ period } = {}) {
             COALESCE(e.enquiries, 0)       AS enquiries,
             COALESCE(e.quotes, 0)          AS quotes,
             COALESCE(e.replies, 0)         AS replies,
+            COALESCE(e.awaiting, 0)        AS awaiting,
             e.avg_reply_minutes            AS avgReplyMinutes,
             COALESCE(e.timed_replies, 0)   AS timedReplies,
             COALESCE(w.won, 0)             AS tripsWon,
             COALESCE(w.routes, 0)          AS routesServed,
             COALESCE(b.booked, 0)          AS booked,
             COALESCE(b.late, 0)            AS late,
+            COALESCE(b.due, 0)             AS reportingDue,
             COALESCE(d.delivered, 0)       AS delivered,
             COALESCE(d.damage_claims, 0)   AS damageClaims
        FROM transporters t
@@ -99,11 +101,15 @@ export async function getReport({ period } = {}) {
                 COUNT(q.id)                                               AS quotes,
                 -- Any answer counts as a reply: a quote, or "no truck" / "not available" on WhatsApp.
                 SUM(q.id IS NOT NULL OR ac.status IN ('replied', 'declined')) AS replies,
+                -- Still waiting: no answer and the requirement is open at Quotations (same rule as the transporter page).
+                SUM(q.id IS NULL AND COALESCE(ac.status, '') NOT IN ('replied', 'declined')
+                    AND rq.status = 'open' AND rq.current_stage = 3) AS awaiting,
                 -- sent_at can be empty (the enquiry is queued and sent later): fall back to when it was recorded.
                 AVG(CASE WHEN q.id IS NOT NULL
                          THEN GREATEST(TIMESTAMPDIFF(MINUTE, COALESCE(er.sent_at, eh.at), q.received_at), 0) END) AS avg_reply_minutes,
                 SUM(q.id IS NOT NULL AND COALESCE(er.sent_at, eh.at) IS NOT NULL) AS timed_replies
            FROM requirement_enquiry_recipients er
+           JOIN requirements rq ON rq.id = er.requirement_id
            LEFT JOIN requirement_quotations q
                   ON q.requirement_id = er.requirement_id AND q.transporter_id = er.transporter_id
            LEFT JOIN agent_contacts ac
@@ -125,6 +131,10 @@ export async function getReport({ period } = {}) {
        LEFT JOIN (
          SELECT bk.transporter_id,
                 COUNT(*) AS booked,
+                -- Trips whose reporting can be judged: a reporting time is known and the truck has loaded or is overdue.
+                SUM(bk.expected_reporting_at IS NOT NULL AND (
+                      m.id IS NOT NULL OR UTC_TIMESTAMP() > bk.expected_reporting_at + INTERVAL ? MINUTE
+                )) AS due,
                 SUM(bk.expected_reporting_at IS NOT NULL AND (
                       (m.id IS NOT NULL AND m.occurred_at > bk.expected_reporting_at + INTERVAL ? MINUTE)
                    OR (m.id IS NULL AND UTC_TIMESTAMP() > bk.expected_reporting_at + INTERVAL ? MINUTE)
@@ -143,7 +153,7 @@ export async function getReport({ period } = {}) {
           GROUP BY bk.transporter_id
        ) d ON d.transporter_id = t.id
       ORDER BY enquiries DESC, quotes DESC, t.name`,
-    [...inPeriod.params, ...inPeriod.params, lateShift, lateShift, ...inPeriod.params, ...inPeriod.params],
+    [...inPeriod.params, ...inPeriod.params, lateShift, lateShift, lateShift, ...inPeriod.params, ...inPeriod.params],
   );
 
   const transporters = transporterRows.map((r) => {
@@ -156,7 +166,7 @@ export async function getReport({ period } = {}) {
       enquiries: Number(r.enquiries),
       quotes: Number(r.quotes),
       replies: Number(r.replies), // quotes + "no truck" answers
-      awaitingReply: Number(r.enquiries) - Number(r.replies),
+      awaitingReply: Number(r.awaiting),
       replyRate: pct(Number(r.replies), Number(r.enquiries)),
       quoteRate: pct(Number(r.quotes), Number(r.enquiries)),
       avgReplyHours: r.avgReplyMinutes === null ? null : round1(Number(r.avgReplyMinutes) / 60),
@@ -166,6 +176,7 @@ export async function getReport({ period } = {}) {
       routesServed: Number(r.routesServed),
       booked: Number(r.booked),
       lateReporting: Number(r.late),
+      reportingDue: Number(r.reportingDue),
       delivered: Number(r.delivered),
       damageClaims: Number(r.damageClaims),
     };
@@ -178,6 +189,7 @@ export async function getReport({ period } = {}) {
   const quotes = sum('quotes');
   const booked = sum('booked');
   const late = sum('lateReporting');
+  const due = sum('reportingDue');
   const activeTransporters = transporters.filter((t) => t.isActive);
   const quotingTransporters = activeTransporters.filter((t) => t.quotes > 0).length;
   const replies = sum('replies');
@@ -219,7 +231,9 @@ export async function getReport({ period } = {}) {
       transportersQuoting: quotingTransporters,
       transportersActive: activeTransporters.length,
       booked,
-      onTimeReporting: pct(booked - late, booked),
+      // Out of the trips that can be judged yet (not ones still before their reporting time).
+      onTimeReporting: pct(due - late, due),
+      reportingDue: due,
       lateReporting: late,
     },
     funnel,

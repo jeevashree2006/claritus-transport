@@ -36,7 +36,9 @@ export async function login(req, res) {
     finished();
     if (error.statusCode === 401 || error.statusCode === 403) {
       await recordAudit({ req, user: {}, module: 'auth', action: 'sign_in_failed', summary: 'Failed sign-in',
-        recordType: 'users', recordLabel: username.trim().toLowerCase().slice(0, 150), newValues: { reason: error.message } });
+        // Only a real account's username is kept: a mistyped password typed into the username box must not be stored.
+        recordType: 'users', recordLabel: (await authService.knownUsername(username)) || '(unknown username)',
+        newValues: { reason: error.message } });
     }
     throw error;
   }
