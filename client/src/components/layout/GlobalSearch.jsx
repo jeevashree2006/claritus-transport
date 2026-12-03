@@ -1,5 +1,5 @@
 /**
- * Top-bar search: finds requirements (number, sales order, route, material) and
+ * Top-bar search: finds requirements (number, sales order, route, material, vehicle, transporter) and
  * transporters (name, code, city, contact, phone) and opens the one you pick.
  * Lists are loaded once on first use and refreshed after a minute; only pages the
  * signed-in user can open are searched.
@@ -63,7 +63,16 @@ export default function GlobalSearch() {
     const reqs = data.requirements
       .filter((r) =>
         matches(
-          [r.requirementNo, r.salesOrderRef, r.from?.name, r.to?.name, `${r.from?.name} ${r.to?.name}`, r.material],
+          [
+            r.requirementNo,
+            r.salesOrderRef,
+            r.from?.name,
+            r.to?.name,
+            `${r.from?.name} ${r.to?.name}`,
+            r.material,
+            r.vehicleNo, // null until booked
+            r.transporterName, // null until a rate is approved
+          ],
           [],
           q,
           qDigits
@@ -74,7 +83,13 @@ export default function GlobalSearch() {
         key: `r-${r.id}`,
         type: 'requirement',
         title: r.requirementNo,
-        sub: [`${r.from?.name} → ${r.to?.name}`, r.material, r.salesOrderRef && `SO ${r.salesOrderRef}`]
+        sub: [
+          `${r.from?.name} → ${r.to?.name}`,
+          r.material,
+          r.salesOrderRef && `SO ${r.salesOrderRef}`,
+          r.transporterName,
+          r.vehicleNo,
+        ]
           .filter(Boolean)
           .join(' · '),
         to: `/requirements?id=${encodeURIComponent(r.requirementNo)}`,
@@ -115,6 +130,8 @@ export default function GlobalSearch() {
     setQuery('');
   };
 
+  const showPanel = open && query.trim().length > 0;
+
   const onKeyDown = (e) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -125,7 +142,8 @@ export default function GlobalSearch() {
       setActive((i) => Math.max(i - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      go(results[active]);
+      // Only open what the user can see in the open results panel.
+      if (showPanel) go(results[active]);
     } else if (e.key === 'Escape') {
       setOpen(false);
       setMobileOpen(false);
@@ -134,8 +152,8 @@ export default function GlobalSearch() {
 
   if (!allowReq && !allowTr) return null;
 
-  const showPanel = open && query.trim().length > 0;
-  const groups = [
+  const groups
+ = [
     { type: 'requirement', label: 'Requirements', icon: ClipboardList },
     { type: 'transporter', label: 'Transporters', icon: Truck },
   ];

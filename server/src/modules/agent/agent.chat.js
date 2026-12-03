@@ -14,7 +14,7 @@
 import { pool } from '../../config/db.js';
 import { STAGE } from '../requirements/requirements.stages.js';
 import { getSetting } from '../settings/settings.service.js';
-import { agentConfig } from './agent.config.js';
+import { agentConfig, isWhatsAppTestMode } from './agent.config.js';
 import {
   answerQuestion,
   looksLikeQuestion,
@@ -25,7 +25,7 @@ import {
   wantsResend,
 } from './agent.answer.js';
 import { DEFAULT_LANG, LANGS, choicesOf, greetName, isoDate, money, plain, say } from './agent.messages.js';
-import { normaliseMobile, readQuote, readTripDetails } from './agent.reader.js';
+import { isBackOut, normaliseMobile, readQuote, readTripDetails, ruleQuote } from './agent.reader.js';
 import * as svc from './agent.service.js';
 
 const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
@@ -222,11 +222,13 @@ async function answer(base, question, extra, { silent = false } = {}) {
   await svc.addHistory(pool, r, r.current_stage, 'agent_question', `${t.name} asked: "${String(question).slice(0, 160)}". The AI answered: "${res.answer.slice(0, 200)}"`);
 }
 
+const TRUCK_NO_RE = /\b(?!rs)[A-Z]{2}[ \t-]?\d{1,2}[ \t-]?[A-Z]{1,3}[ \t-]?\d{4}\b/i;
+
 // Short typed answers that mean the same as a button ("vandi irukku", "sari", "illa", "naane ottuven").
-const TYPED_YES = /^(yes|ya|yeah|yup|ok|okay|k|sari|seri|correct|confirm|done|ready|available|aama|aamam|irukku|iruku|vandi\s+irukku|vandi\s+iruku|vandi\s+ready|ஆமா|ஆமாம்|சரி|இருக்கு|வண்டி\s+இருக்கு)\b/i;
-const TYPED_NO = /^(no|nope|illa|illai|ila|vandi\s+illa|vandi\s+ila|not\s+available|nahi|இல்ல|இல்லை|வண்டி\s+இல்ல)\b/i;
-const TYPED_CHANGE = /\b(change|maathu|mathu|maathanum|mathanum|wrong|thappu|மாத்த|தப்பு)\b/i;
-const TYPED_ME = /\b(naane|nane|naan\s+(otturen|ottuven|varen)|i\s+am\s+driving|i'?m\s+driving|myself|நானே)\b/i;
+const TYPED_YES = /^(yes|ya|yeah|yup|ok|okay|k|sari|seri|correct|confirm|done|ready|available|aama|aamam|irukku|iruku|vandi\s+irukku|vandi\s+iruku|vandi\s+ready|ஆமா|ஆமாம்|சரி|இருக்கு|வண்டி\s+இருக்கு)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_NO = /^(no|nope|illa|illai|ila|vandi\s+illa|vandi\s+ila|not\s+available|nahi|இல்ல|இல்லை|வண்டி\s+இல்ல)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_CHANGE = /(?<![\p{L}\p{M}\p{N}_])(change|maathu|mathu|maathanum|mathanum|wrong|thappu|மாத்த|தப்பு)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_ME = /(?<![\p{L}\p{M}\p{N}_])(naane|nane|naan\s+(otturen|ottuven|varen)|i\s+am\s+driving|i'?m\s+driving|myself|நானே)(?![\p{L}\p{M}\p{N}_])/iu;
 
 /** A short typed answer to the button question that is waiting, as if they had tapped it; else null. */
 function typedTap(c, body) {
@@ -234,7 +236,7 @@ function typedTap(c, body) {
   if (!s || s.split(/\s+/).length > 5 || /\d{2,}/.test(s)) return null;
   const step = c.step || (c.purpose === 'quote' ? 'enquiry' : 'vehicle');
   if (c.purpose === 'quote') {
-    if (step === 'enquiry') return TYPED_YES.test(s) ? 'avail_yes' : TYPED_NO.test(s) ? 'avail_no' : null;
+    if (step === 'enquiry' || step === 'language') return TYPED_YES.test(s) ? 'avail_yes' : TYPED_NO.test(s) ? 'avail_no' : null;
     if (step === 'confirm_amount' && c.quote_amount) {
       if (TYPED_CHANGE.test(s) || TYPED_NO.test(s)) return 'amt_change';
       if (TYPED_YES.test(s)) return `amt_yes_${Math.round(Number(c.quote_amount) * 1000)}`;
@@ -402,7 +404,7 @@ async function decline(base, summary) {
  * take the quote off the Rate approval screen so they can't be approved. If they were already
  * approved, the admin is told to choose another transporter (nothing is undone automatically).
  */
-async function withdrawSavedQuote(r, t) {
+export async function withdrawSavedQuote(r, t) {
   const [removed] = await pool.query(
     `DELETE q FROM requirement_quotations q
        JOIN requirements r ON r.id = q.requirement_id
@@ -483,6 +485,8 @@ async function onQuote(base, body, tap, opts) {
     return send(pool, { ...base, key: 'rateType', args: [r] });
   }
   const picked = /^(rate|amt_yes)_(\d+)$/.exec(id);
+  // An old "Yes, ₹56,000" from an earlier question (the amount was typed again since): ignore it.
+  if (picked && id.startsWith('amt_yes_') && !['confirm_amount', 'confirm_high'].includes(c.step)) return;
   if (picked) {
     const value = Number(picked[2]);
     // "Yes, ₹56,000" on an unclear amount: still ask if that is far above the usual rate.
@@ -499,7 +503,12 @@ async function onQuote(base, body, tap, opts) {
   const read = await readQuote(text, svc.readerContext(r));
   // A bare short number ("48", "₹52") is a rate in thousands the reader may skip: treat it as an amount to confirm.
   const short = /^\s*(?:rs\.?|₹)?\s*(\d{1,3})\s*\/?-?\s*$/i.exec(body);
-  const amount = read.amount > 0 ? read.amount : short && Number(short[1]) > 0 ? Number(short[1]) : null;
+  let amount = read.amount > 0 ? read.amount : short && Number(short[1]) > 0 ? Number(short[1]) : null;
+  // After a decline the old rate is still in the conversation: only an amount in this message brings them back.
+  if (amount && c.status === 'declined' && !short) {
+    const own = read.source === 'rules' ? ruleQuote(body) : await readQuote(String(body || ''), svc.readerContext(r));
+    amount = own.amount > 0 ? own.amount : null;
+  }
   await pool.query(
     `UPDATE agent_contacts SET status = IF(status = 'waiting', 'replied', status), replied_at = COALESCE(replied_at, NOW()),
             reply_text = ?, reply_summary = ?, vehicle_available = COALESCE(?, vehicle_available) WHERE id = ?`,
@@ -618,6 +627,32 @@ export async function askTripStep(c, r, t, lang, { again = false } = {}) {
   await send(pool, { ...base, key, args, kind });
 }
 
+/**
+ * The approved transporter says they can't do the trip after all ("truck breakdown, can't come").
+ * Nothing is cancelled automatically: the conversation stops, the admin is alerted (dashboard and
+ * history) and the transporter gets the manager's number.
+ */
+export async function backedOut(base, body, { silent = false } = {}) {
+  const { c, r, t } = base;
+  if (c) {
+    await pool.query(
+      "UPDATE agent_contacts SET status = 'declined', step = 'done', reply_summary = ?, replied_at = COALESCE(replied_at, NOW()) WHERE id = ?",
+      [`Can't do the trip: ${String(body).slice(0, 250)}`, c.id]
+    );
+  }
+  await svc.addHistory(
+    pool,
+    r,
+    r.current_stage,
+    'agent_backed_out',
+    `${t.name} says they can't do this trip: "${String(body).slice(0, 200)}" (WhatsApp). Call them, or choose another transporter.`
+  );
+  if (!silent) {
+    const m = await managerContact();
+    await send(pool, { ...base, key: 'manager', args: [m.name, m.phone], kind: 'manager' });
+  }
+}
+
 async function onTrip(base, body, tap, opts) {
   const { r, t, lang } = base;
   let c = base.c;
@@ -626,6 +661,23 @@ async function onTrip(base, body, tap, opts) {
   const atLoading = (hhmm) => `${isoDate(r.loading_date)} ${hhmm}:00`;
 
   if (id === 'call_me') return callMe(base, '', 'asked for a call');
+  // They said earlier they can't do this trip. Real trip details afterwards (a truck number, a tapped button)
+  // mean they are coming after all: reopen and carry on. Anything else: they already have the manager's number.
+  if (c.status === 'declined') {
+    if (!tap && !TRUCK_NO_RE.test(String(body || ''))) return;
+    await pool.query("UPDATE agent_contacts SET status = 'waiting', reply_summary = NULL WHERE id = ?", [c.id]);
+    c = { ...c, status: 'waiting' };
+    base.c = c;
+    await svc.addHistory(
+      pool,
+      r,
+      r.current_stage,
+      'agent_back_in',
+      `${t.name} wrote again after saying they can't do the trip; collecting the truck details again (WhatsApp)`
+    );
+  }
+  // "sorry, truck breakdown, can't come": typed (a tapped "No" on the summary means "change the details").
+  if (!tap && body && isBackOut(body)) return backedOut(base, body, opts);
   if (id === 'confirm_ok') {
     if (c.vehicle_no && c.driver_name && c.driver_mobile) {
       await pool.query("UPDATE agent_contacts SET status = 'replied', step = 'done' WHERE id = ?", [c.id]);
@@ -734,7 +786,9 @@ export async function handleReply({ contactId, body, tap, silent = false }) {
 
   // Only a tap or the language's name ("English", "Tamil", "தமிழ்", "ஆங்கிலம்") chooses the language.
   const typedLang = c.step === 'language' && !tap && body ? requestedLang(body) : null;
-  if (c.step === 'language' && !tap && body && !typedLang && !silent && !/\d{2,}/.test(body) && !looksLikeQuestion(body)) {
+  // A decline or a yes/no ("no truck", "available") is an answer too: it's read below (in English until they choose).
+  const answersEnquiry = c.step === 'language' && !tap && body && (typedTap(c, body) || ruleQuote(body).intent === 'decline');
+  if (c.step === 'language' && !tap && body && !typedLang && !silent && !answersEnquiry && !/\d{2,}/.test(body) && !looksLikeQuestion(body)) {
     // Not a language choice (and no rate or question to read): ask the language question again, once.
     const [[last]] = await pool.query("SELECT kind FROM agent_messages WHERE contact_id = ? AND direction = 'out' ORDER BY id DESC LIMIT 1", [c.id]);
     if (last?.kind !== 'nudge') await send(pool, { c, r, t, key: 'language', lang: null, kind: 'nudge' });
@@ -754,6 +808,7 @@ export async function handleReply({ contactId, body, tap, silent = false }) {
       if (tap || !/\d{2,}/.test(body)) return;
     } else if (tap) return;
   }
+  if (answersEnquiry) c.step = 'enquiry'; // read below as the answer to the enquiry (language stays English)
 
   const base = { c, r, t, lang: await langOf(t.id) };
   const opts = { silent };
@@ -803,6 +858,11 @@ export async function handleNoContact({ transporterId, body, tap, requirementId 
     return r.id;
   }
   if (!tap && (await handleRequest(base, body))) return r.id; // typed language change / call request
+  // Booked, and now they can't come ("truck breakdown, can't come"): tell the admin.
+  if (!tap && body && r.current_stage === STAGE.TRIP_FOLLOWUP && isBackOut(body)) {
+    await backedOut(base, body);
+    return r.id;
+  }
   if (!tap && looksLikeQuestion(body)) {
     const [[x]] = await pool.query(
       `SELECT a.approved_rate, b.vehicle_no FROM requirements r
@@ -818,14 +878,37 @@ export async function handleNoContact({ transporterId, body, tap, requirementId 
 }
 
 /** Reminder for a conversation with no answer: the question it is waiting on, again. Returns the transporter's name. */
+/**
+ * One reminder. Returns { name, sent }: sent is false when another worker sent this reminder already,
+ * or when WhatsApp would drop it (24 hours without a message from them, and the question has no
+ * approved template) - then the admin is told to call instead, and no more reminders are tried.
+ */
 export async function remindContact(c, r) {
   const t = await transporterRow(c.transporter_id);
   const lang = await langOf(t.id);
-  await pool.query('UPDATE agent_contacts SET reminders_sent = reminders_sent + 1, last_asked_at = NOW() WHERE id = ?', [c.id]);
+  // Claimed with the count we read: a second worker (or a double click) can't send the same reminder again.
+  const [claim] = await pool.query(
+    'UPDATE agent_contacts SET reminders_sent = reminders_sent + 1, last_asked_at = NOW() WHERE id = ? AND reminders_sent = ?',
+    [c.id, c.reminders_sent]
+  );
+  if (!claim.affectedRows) return { name: t.name, sent: false };
+  // Truck-details questions after the first one are plain text: outside the 24-hour window they're dropped.
+  const usesTemplate = c.purpose !== 'trip_details' || !c.vehicle_no;
+  if (!usesTemplate && !isWhatsAppTestMode() && !(await svc.hasOpenWindow(t.id))) {
+    await pool.query('UPDATE agent_contacts SET reminders_sent = GREATEST(reminders_sent, ?) WHERE id = ?', [agentConfig.maxReminders, c.id]);
+    await svc.addHistory(
+      pool,
+      r,
+      r.current_stage,
+      'agent_needs_call',
+      `${t.name} hasn't written for a day, so WhatsApp won't deliver a reminder. Call them for the remaining truck details.`
+    );
+    return { name: t.name, sent: false };
+  }
   if (c.step === 'language') await send(pool, { c, r, t, key: 'language', lang: null, kind: 'language' });
   else if (c.purpose === 'quote') await send(pool, { c, r, t, key: 'reminder', lang, args: [r], kind: 'reminder' });
   else await askTripStep(c, r, t, lang, { again: true });
-  return t.name;
+  return { name: t.name, sent: true };
 }
 
 /** The languages a list of transporters chose (for the screen). */

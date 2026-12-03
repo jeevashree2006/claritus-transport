@@ -8,7 +8,7 @@ import { Alert, Badge, Button, Input, Table } from '../../../../components/ui-ki
 import useVetting, { needsReason, vettingFor } from '../../../agent/useVetting';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
-import { formatDay, formatMoney, rateError } from '../../utils/format';
+import { formatDay, formatMoney, parseAmount, rateError } from '../../utils/format';
 import './StageForms.css';
 
 export default function RateApprovalForm({ requirement, onSaved }) {
@@ -23,6 +23,8 @@ export default function RateApprovalForm({ requirement, onSaved }) {
   const flagged = pick != null && needsReason(vetting, pick);
 
   const choose = (quote) => {
+    // Clicking the row that's already chosen keeps the negotiated rate the user typed.
+    if (quote.transporterId === pick) return;
     setPick(quote.transporterId);
     setRate(String(quote.amount)); // start from the quoted amount; edit after negotiation
     setFieldErrors({});
@@ -39,8 +41,8 @@ export default function RateApprovalForm({ requirement, onSaved }) {
     return submit(() =>
       requirementsService.approveRate(requirement.requirementNo, {
         transporterId: pick,
-        approvedRate: Number(rate),
-        note: (flagged ? `Approved despite transporter check: ${note.trim()}` : note.trim()).slice(0, 300),
+        approvedRate: parseAmount(rate),
+        note: (flagged ? `Approved despite transporter check: ${note.trim()}` : note.trim()).slice(0, 250),
       })
     );
   };
@@ -128,11 +130,10 @@ export default function RateApprovalForm({ requirement, onSaved }) {
       <div className="stage-form__grid">
         <Input
           label="Final rate after negotiation (₹)"
-          type="number"
-          min="0"
-          step="1"
+          inputMode="decimal"
           icon={IndianRupee}
           value={rate}
+
           onChange={(e) => {
             setRate(e.target.value);
             if (fieldErrors.approvedRate) setFieldErrors({});

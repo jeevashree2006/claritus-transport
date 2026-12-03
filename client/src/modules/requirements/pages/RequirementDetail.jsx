@@ -7,6 +7,7 @@ import { ArrowLeft, CheckCheck, ClipboardList, History, ListChecks } from 'lucid
 import { Alert, Button, Card, Loader } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import AgentPanel from '../../agent/AgentPanel';
+import CancelRequirement from '../components/CancelRequirement';
 import DetailGrid from '../components/DetailGrid';
 import DoneSoFar from '../components/DoneSoFar';
 import HistoryList from '../components/HistoryList';
@@ -87,10 +88,19 @@ export default function RequirementDetail({ requirementRef, nav }) {
             Created {formatDateTime(r.createdAt)} by {r.createdBy}
           </p>
         </div>
-        <StageBadge requirement={r} />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <StageBadge requirement={r} />
+          <CancelRequirement
+            requirement={r}
+            onCancelled={(updated, message) => {
+              setRequirement(updated);
+              setSaved({ text: message, stage: updated.currentStage });
+            }}
+          />
+        </div>
       </header>
 
-      <StageStepper currentStage={r.currentStage} />
+      <StageStepper currentStage={r.currentStage} status={r.status} />
 
       {saved && saved.stage === r.currentStage && <Alert tone="success">{saved.text}</Alert>}
 
@@ -98,10 +108,17 @@ export default function RequirementDetail({ requirementRef, nav }) {
         <div className="req-stack">
           <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
           <Card
-            title={r.status === 'open' && nextStage ? `Step ${nextStage.no} of 8: ${nextStage.label}` : 'Trip closed'}
+            title={
+              r.status === 'open' && nextStage
+                ? `Step ${nextStage.no} of 8: ${nextStage.label}`
+                : r.status === 'cancelled'
+                  ? 'Requirement cancelled'
+                  : 'Trip closed'
+            }
             icon={ListChecks}
           >
-            <StageAction requirement={r} onSaved={handleSaved} />
+            <StageAction requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
+
           </Card>
 
           <Card title="Requirement details" icon={ClipboardList}>

@@ -21,7 +21,10 @@ export function Table({
   const clickable = typeof onRowClick === 'function';
 
   const handleKeyDown = (event, row) => {
+    // Keys pressed on a link, button or input inside the row do their own thing.
+    if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') {
+
       event.preventDefault();
       onRowClick(row);
     }

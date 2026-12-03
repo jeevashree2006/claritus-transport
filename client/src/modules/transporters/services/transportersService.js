@@ -39,14 +39,15 @@ export const transportersService = {
   },
 
   /** Second approval of pending bank details. Returns { transporter, message } */
-  async approveBank(ref) {
-    const { data } = await api.post(`/transporters/${encodeURIComponent(ref)}/bank/approve`);
+  // requestedAt: when the details on screen were entered; the server refuses if they changed since.
+  async approveBank(ref, requestedAt = null) {
+    const { data } = await api.post(`/transporters/${encodeURIComponent(ref)}/bank/approve`, { requestedAt });
     return { transporter: data.data.transporter, message: data.message };
   },
 
   /** Returns { transporter, message } */
-  async rejectBank(ref, note) {
-    const { data } = await api.post(`/transporters/${encodeURIComponent(ref)}/bank/reject`, { note });
+  async rejectBank(ref, note, requestedAt = null) {
+    const { data } = await api.post(`/transporters/${encodeURIComponent(ref)}/bank/reject`, { note, requestedAt });
     return { transporter: data.data.transporter, message: data.message };
   },
 };

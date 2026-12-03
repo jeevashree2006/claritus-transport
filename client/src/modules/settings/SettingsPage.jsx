@@ -5,8 +5,8 @@
  *   /settings?tab=trips  -> that section's editor, with the section list on the left
  * Unsaved edits are kept per section while moving between the hub and the sections.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { UNSAFE_NavigationContext, useSearchParams } from 'react-router-dom';
 import { RotateCcw } from 'lucide-react';
 import { Alert, Button, Loader, Modal, PageHeader } from '../../components/ui-kit';
 import { getErrorMessage } from '../../services/api';
@@ -30,6 +30,7 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState({ section: null, action: null });
   const [notice, setNotice] = useState(null); // { tone, text }
   const [confirmReset, setConfirmReset] = useState(false);
+  const { navigator } = useContext(UNSAFE_NavigationContext);
 
   const load = useCallback(async () => {
     setLoadError('');
@@ -69,6 +70,30 @@ export default function SettingsPage() {
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirtyKeys]);
+
+  // Same warning for in-app navigation (sidebar, links, search). The app uses <BrowserRouter>,
+  // where useBlocker isn't available, so the router's push/replace are wrapped while dirty.
+  // Moving within /settings keeps the drafts, and /login (after signing out) is never blocked.
+  useEffect(() => {
+    if (dirtyKeys.size === 0) return undefined;
+    const { push, replace } = navigator;
+    const leaves = (to) => {
+      const path = typeof to === 'string' ? to.split(/[?#]/)[0] : to?.pathname;
+      return Boolean(path) && path !== '/settings' && path !== '/login';
+    };
+    const guard =
+      (go) =>
+      (to, ...rest) => {
+        if (leaves(to) && !window.confirm('You have unsaved settings. Leave this page and discard them?')) return;
+        go(to, ...rest);
+      };
+    navigator.push = guard(push);
+    navigator.replace = guard(replace);
+    return () => {
+      navigator.push = push;
+      navigator.replace = replace;
+    };
+  }, [dirtyKeys, navigator]);
 
   // Moving to another section (or back to the hub) clears the last save/reset message.
   useEffect(() => {

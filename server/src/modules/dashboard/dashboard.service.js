@@ -18,6 +18,7 @@
  *   awaiting    booked, not loaded, still within time
  */
 import { pool } from '../../config/db.js';
+import { agentConfig } from '../agent/agent.config.js';
 import { AppError } from '../../utils/AppError.js';
 import { PERIODS, lateShiftMinutes, periodRange } from '../../utils/period.js';
 import { STAGES, STAGE_CLOSED } from '../requirements/requirements.stages.js';
@@ -126,7 +127,7 @@ export async function getDashboard({ period } = {}) {
   const trips = Object.values(states).reduce((s, n) => s + n, 0);
 
   const kpis = {
-    requirements: inPeriod.length,
+    requirements: inPeriod.filter((r) => r.status !== 'cancelled').length,
     inTransit: states.in_transit,
     delivered: states.delivered,
     delayed: states.delayed,
@@ -229,6 +230,26 @@ export async function getDashboard({ period } = {}) {
 
   // ---- Alerts: what needs attention now (every open requirement) -----------------
   const [[bank]] = await pool.query("SELECT COUNT(*) AS n FROM transporters WHERE bank_status = 'pending'");
+  // The booked / approved transporter said on WhatsApp they can't do the trip (after the latest booking).
+  const [backedOut] = await pool.query(
+    `SELECT DISTINCT r.requirement_no AS no FROM requirements r
+       JOIN requirement_history h ON h.requirement_id = r.id AND h.action = 'agent_backed_out'
+       LEFT JOIN requirement_bookings b ON b.requirement_id = r.id
+      WHERE r.status = 'open' AND r.current_stage IN (5, 6) AND (b.booked_at IS NULL OR h.created_at > b.booked_at)
+        -- at Booking: only while that trip chat is still closed (they may have come back with the details)
+        AND (r.current_stage = 6 OR EXISTS (SELECT 1 FROM agent_contacts c WHERE c.requirement_id = r.id
+              AND c.purpose = 'trip_details' AND c.status = 'declined'))
+      ORDER BY r.requirement_no`
+  );
+  // Waiting at Booking for truck details the agent can no longer chase on WhatsApp (reminders used up).
+  const [stuckTrips] = await pool.query(
+    `SELECT DISTINCT r.requirement_no AS no FROM requirements r
+       JOIN agent_contacts c ON c.requirement_id = r.id AND c.purpose = 'trip_details'
+      WHERE r.status = 'open' AND r.current_stage = 5 AND c.status = 'waiting'
+        AND c.reminders_sent >= ? AND c.last_asked_at <= UTC_TIMESTAMP() - INTERVAL ? MINUTE
+      ORDER BY r.requirement_no`,
+    [agentConfig.maxReminders, agentConfig.tripReminderAfterMinutes]
+  );
   const atStage = (no) => open.filter((r) => r.stage === no);
   const overdue = open.filter((r) => tripState(r) === 'delayed');
   const awaitingPayment = atStage(8);
@@ -239,6 +260,20 @@ export async function getDashboard({ period } = {}) {
   const pastLoading = open.filter((r) => !r.booked && r.loadingDate && r.loadingDate < today);
 
   const alerts = [
+    backedOut.length && {
+      id: 'backed_out',
+      tone: 'danger',
+      title: `${plural(backedOut.length, 'transporter', 'transporters')} can't do the trip`,
+      detail: `${backedOut.map((x) => x.no).slice(0, 3).join(', ')} – said so on WhatsApp; call them or choose another transporter`,
+      to: '/requirements',
+    },
+    stuckTrips.length && {
+      id: 'trip_details',
+      tone: 'warning',
+      title: `${plural(stuckTrips.length, 'booking', 'bookings')} missing truck details`,
+      detail: `${stuckTrips.map((x) => x.no).slice(0, 3).join(', ')} – no answer after the WhatsApp reminders; call the transporter`,
+      to: '/requirements',
+    },
     pastLoading.length && {
       id: 'past_loading',
       tone: 'danger',

@@ -7,7 +7,7 @@ import { Banknote, Hash, IndianRupee } from 'lucide-react';
 import { Alert, Button, Input } from '../../../../components/ui-kit';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
-import { formatMoney } from '../../utils/format';
+import { formatMoney, parseAmount } from '../../utils/format';
 import Settlement from './Settlement';
 import FinalApproval from '../../../agent/FinalApproval';
 import './StageForms.css';
@@ -28,10 +28,13 @@ export default function PaymentForm({ requirement, onSaved }) {
     event.preventDefault();
     const cleanUtr = utr.trim().toUpperCase();
     const errors = {};
-    if (Number(amount) !== settlement.payable) errors.amount = `Must equal the payable amount, ${formatMoney(settlement.payable)}`;
+    const paid = parseAmount(amount);
+    if (paid === null) errors.amount = 'Enter the amount paid';
+    else if (!Number.isFinite(paid)) errors.amount = 'Enter the amount in numbers, e.g. 1500';
+    else if (paid !== settlement.payable) errors.amount = `Must equal the payable amount, ${formatMoney(settlement.payable)}`;
     if (!UTR_RE.test(cleanUtr)) errors.utr = 'Enter the UTR: 10 to 22 letters and numbers';
     if (Object.keys(errors).length) return setFieldErrors(errors);
-    return submit(() => requirementsService.recordPayment(requirement.requirementNo, { amount: Number(amount), utr: cleanUtr }));
+    return submit(() => requirementsService.recordPayment(requirement.requirementNo, { amount: paid, utr: cleanUtr }));
   };
 
   return (
@@ -48,11 +51,10 @@ export default function PaymentForm({ requirement, onSaved }) {
       <div className="stage-form__grid">
         <Input
           label="Amount paid (₹)"
-          type="number"
-          min="0"
-          step="1"
+          inputMode="decimal"
           icon={IndianRupee}
           value={amount}
+
           onChange={(e) => {
             setAmount(e.target.value);
             if (fieldErrors.amount) setFieldErrors((p) => ({ ...p, amount: undefined }));

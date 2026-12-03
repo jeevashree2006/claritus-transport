@@ -19,7 +19,8 @@ export default function RequirementsPage() {
   const nav = {
     toList: () => setParams({}),
     toNew: () => setParams({ new: '1' }),
-    toDetail: (ref) => setParams({ id: ref }),
+    toDetail: (ref, options) => setParams({ id: ref }, options),
+
   };
 
   if (isNew) return <RequirementCreate nav={nav} />;

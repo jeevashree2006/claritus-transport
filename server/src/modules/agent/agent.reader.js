@@ -131,7 +131,21 @@ const QUOTE_SCHEMA = {
   additionalProperties: false,
 };
 
-const DECLINE_RE = /\b(no vehicle|not available|vehicle (is )?not|sorry|can'?t|cannot|unable|no truck|not possible|busy|full)\b/i;
+// "Truck breakdown, can't come" from a transporter who was already approved / booked. Narrow on purpose
+// ("no cancel, coming", "not cancelled" and "won't come late" are not back-outs):
+// trip answers like "can't come before 8am" or "I can't drive, driver Ravi 98400 12345" have digits and are
+// read as details instead.
+const BACKOUT_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}\p{N}_])(break\s?down|(?<!(?:no|not|don'?t|dont|never|illa)\s+)cancel(?:l?ed)?|can'?t\s+(?:do|come|take|make|send)|cannot\s+(?:do|come|take|make|send)|won'?t\s+(?:come|do)(?!\s+late)|not\s+coming|no\s+(?:truck|vehicle|lorry|vandi)|backing\s+out|vandi\s+illa|varala|vara\s+mudiyathu|வண்டி\s+இல்ல|வர\s+முடியாது)(?![\p{L}\p{M}\p{N}_])`,
+  'iu'
+);
+export function isBackOut(text) {
+  const s = String(text || '');
+  return !/\d/.test(s) && BACKOUT_RE.test(s);
+}
+
+// No bare "sorry" (as in "sorry, what time loading?") and no "full" (as in "full load").
+const DECLINE_RE = /\b(no vehicle|not available|vehicle (is )?not|can'?t|cannot|unable|no truck|not possible|busy)\b/i;
 
 /**
  * Rule-based rate reader: the LAST plausible rupee amount (a later message corrects an earlier one).
@@ -142,21 +156,42 @@ export function ruleQuote(text) {
   const clean = raw
     .replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/g, ' ') // dates: 15/12/2025, 15-12-25, 15.12.2025
     .replace(/\b\d{4}[/.-]\d{1,2}[/.-]\d{1,2}\b/g, ' ') // dates: 2025-12-15
-    .replace(/\b(?!rs)[A-Z]{2}[\s-]?\d{1,2}[\s-]?[A-Z]{1,3}[\s-]?\d{4}\b/gi, ' ') // vehicle numbers: TN 70 AB 4521
-    .replace(/(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)/g, ' '); // phones: 9840012345, 98400 12345, +91 ...
-  const candidates = [];
+    // (spaces only, never a line break: the messages are joined with new lines, and "65000\n70000" are two rates)
+    .replace(/\b(?!rs)[A-Z]{2}[ \t-]?\d{1,2}[ \t-]?[A-Z]{1,3}[ \t-]?\d{4}\b/gi, ' ') // vehicle numbers: TN 70 AB 4521
+    .replace(/(?<!\d)(?:\+?91[ \t-]?)?[6-9]\d{4}[ \t-]?\d{5}(?!\d)/g, ' '); // phones: 9840012345, 98400 12345, +91 ...
+  // The latest amount counts ("not 52000, 48000 ok" -> 48000), except add-ons: an amount after "+",
+  // "loading", "extra", "total"... or followed by charges / km is not the rate ("45000 + 1500 loading",
+  // "Rate 45000\nLoading 1500", "45000, total 1200 km"). A line with only add-ons doesn't replace the rate.
+  let amount = 0;
   const re = /(₹|\brs\.?|\binr)?\s*(\d{1,3}(?:,\d{2,3})+|\d+(?:\.\d+)?)\s*(k|thousand|lakh|lakhs|lac|l)?\b/gi;
-  for (const m of clean.matchAll(re)) {
-    const digits = m[2].replace(/,/g, '');
-    if (/^[6-9]\d{9}$/.test(digits)) continue; // mobile number
-    const unit = (m[3] || '').toLowerCase();
-    if (!m[1] && !unit && /^(19|20)\d{2}$/.test(digits)) continue; // a year, not a rate
-    let value = Number(digits);
-    if (unit === 'k' || unit === 'thousand') value *= 1000;
-    else if (unit) value *= 100000;
-    if (value >= 500 && value <= 10000000) candidates.push(Math.round(value));
+  const EXTRA_BEFORE = /(\+|\bplus|\bloading|\bunloading|\bextra|\bhalting|\btoll|\btotal|\bdistance|\badvance)\s*(charges?|amount)?\s*[:=-]?\s*(₹|rs\.?)?\s*$/i;
+  // ("52000/- loading extra 2000": the 52000 is the rate; "1500/- extra" is an add-on)
+  const EXTRA_AFTER = /^\s*(?:extra|loading|unloading|charges?|halting|toll|km|kms|kilomet|advance|\/-\s*(?:extra|charges?|km|kms))/i;
+  let biggest = 0; // fallback when every amount looks like an add-on ("45000 loading la")
+  for (const line of clean.split(/\r?\n/)) {
+    const candidates = [];
+    for (const m of line.matchAll(re)) {
+      const before = line.slice(0, m.index + (m[0].length - m[0].trimStart().length));
+      const after = line.slice(m.index + m[0].length);
+      const extra = EXTRA_BEFORE.test(before) || EXTRA_AFTER.test(after);
+      const digits = m[2].replace(/,/g, '');
+      if (/^[6-9]\d{9}$/.test(digits)) continue; // mobile number
+      const unit = (m[3] || '').toLowerCase();
+      if (!m[1] && !unit && /^(19|20)\d{2}$/.test(digits)) continue; // a year, not a rate
+      let value = Number(digits);
+      if (unit === 'k' || unit === 'thousand') value *= 1000;
+      else if (unit) value *= 100000;
+      if (value >= 500 && value <= 10000000) {
+        candidates.push({ value: Math.round(value), marked: Boolean(m[1]), extra });
+        biggest = Math.max(biggest, Math.round(value));
+      }
+    }
+    const rates = candidates.filter((c) => !c.extra);
+    if (!rates.length) continue;
+    const marked = rates.filter((c) => c.marked);
+    amount = (marked.length ? marked : rates)[(marked.length ? marked : rates).length - 1].value;
   }
-  const amount = candidates.length ? candidates[candidates.length - 1] : 0;
+  if (!amount) amount = biggest;
   const declined = !amount && DECLINE_RE.test(raw);
   return {
     intent: amount ? 'quote' : declined ? 'decline' : raw.includes('?') ? 'question' : 'other',

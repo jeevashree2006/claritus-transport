@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { IndianRupee, Save } from 'lucide-react';
 import { Alert, Button, Input } from '../../../../components/ui-kit';
 import useStageSubmit from '../../hooks/useStageSubmit';
-import { rateError } from '../../utils/format';
+import { parseAmount, rateError } from '../../utils/format';
 import { requirementsService } from '../../services/requirementsService';
 import useAgentQuotes, { agentQuoteHint, agentQuoteValue } from '../../../agent/useAgentQuotes';
 import './StageForms.css';
@@ -20,6 +20,7 @@ export default function QuotationsForm({ requirement, onSaved }) {
   const handleChange = (id, value) => {
     setAmounts((prev) => ({ ...prev, [id]: value }));
     if (fieldErrors[`q_${id}`] || fieldErrors.quotes) setFieldErrors({});
+    if (error) setError(''); // clear "Enter at least one quotation."
   };
 
   const handleSubmit = (event) => {
@@ -31,7 +32,7 @@ export default function QuotationsForm({ requirement, onSaved }) {
       if (raw === undefined || raw === '') return;
       const msg = rateError(raw, '');
       if (msg) errors[`q_${t.id}`] = msg;
-      else quotes.push({ transporterId: t.id, amount: Number(raw) });
+      else quotes.push({ transporterId: t.id, amount: parseAmount(raw) });
     });
     if (!quotes.length && !Object.keys(errors).length) {
       setError('Enter at least one quotation.');
@@ -54,9 +55,6 @@ export default function QuotationsForm({ requirement, onSaved }) {
           <Input
             key={t.id}
             label={t.name}
-            type="number"
-            min="0"
-            step="1"
             inputMode="numeric"
             icon={IndianRupee}
             placeholder="Amount in ₹"
