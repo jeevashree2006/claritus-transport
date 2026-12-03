@@ -196,6 +196,19 @@ const M = {
     }),
   },
 
+  /** An amount far above the usual rate for this route: ask before saving it. */
+  confirmHigh: {
+    body: (lang, r, amount) =>
+      lang === 'ta'
+        ? `${money(amount)} இந்த லோடுக்கு ரொம்ப அதிகமா இருக்கு 🤔
+சரியான ரேட் தானா?`
+        : `${money(amount)} looks very high for this load 🤔
+Is that the right rate?`,
+    interactive: (lang, r, amount) => ({
+      buttons: [{ id: `amt_yes_${amount}`, title: lang === 'ta' ? '👍 ஆமா, சரி' : '👍 Yes, correct' }, btn('amt_change', lang)],
+    }),
+  },
+
   declined: {
     body: (lang) => (lang === 'ta' ? 'சரி, பரவாயில்ல 🙏\nஅடுத்த லோடுக்கு கூப்பிடறோம்.' : 'OK, no problem 🙏\nWe will ask you for the next load.'),
   },

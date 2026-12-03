@@ -1,39 +1,35 @@
 /**
- * Dashboard figure card: icon tile, share pill, big number with its unit, filled trend chart
- * and a share meter.
- * (The UI-kit StatCard expects a period-over-period trend, which the API does not give.)
+ * Dashboard figure card in the Zoho Books "Total Receivables" style:
+ * title strip, a grey line of context, the big number, a share bar, then two labelled columns.
  *
  *   <KpiCard label="Delivered" value={5} unit="trips" icon={CircleCheckBig} tone="success"
- *            series={[0, 2, 0, 3]} meter={62} meterLabel="of trips" caption="62% of 8 trips" />
+ *            meter={62} meterLabel="of booked trips" caption="Reached destination"
+ *            columns={[{ label: 'Of booked', value: '62%' }, { label: 'Booked', value: 8 }]} />
  */
-import { Sparkline } from '../../../components/ui-kit';
 import './KpiCard.css';
 
-export default function KpiCard({ label, value, unit, icon: Icon, tone = 'primary', series, meter, meterLabel, caption }) {
-  const hasSeries = Array.isArray(series) && series.length > 1;
+export default function KpiCard({ label, value, unit, icon: Icon, tone = 'primary', meter, meterLabel, caption, columns = [] }) {
   const pct = meter == null ? null : Math.min(Math.max(Math.round(meter), 0), 100);
 
   return (
     <article className={`kpi-card kpi-card--${tone}`}>
-      <div className="kpi-card__head">
+      <header className="kpi-card__head">
+        <h3 className="kpi-card__label">{label}</h3>
         {Icon && (
           <span className="kpi-card__icon" aria-hidden="true">
-            <Icon size={20} strokeWidth={2.2} />
+            <Icon size={16} strokeWidth={2.2} />
           </span>
         )}
-        <h3 className="kpi-card__label">{label}</h3>
-      </div>
+      </header>
 
       <div className="kpi-card__body">
+        {caption && <p className="kpi-card__caption">{caption}</p>}
         <p className="kpi-card__value">
           {value}
           {unit && <span className="kpi-card__unit">{unit}</span>}
         </p>
-        {hasSeries && <Sparkline data={series} width={112} height={44} strokeWidth={2.5} className="kpi-card__spark" />}
-      </div>
 
-      {pct != null && (
-        <div className="kpi-card__meter-row">
+        {pct != null && (
           <span
             className="kpi-card__meter"
             role="meter"
@@ -41,15 +37,23 @@ export default function KpiCard({ label, value, unit, icon: Icon, tone = 'primar
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={pct}
+            title={meterLabel ? `${pct}% ${meterLabel}` : undefined}
           >
             <span className="kpi-card__meter-fill" style={{ width: `${pct}%` }} />
           </span>
-          <span className="kpi-card__pill" title={meterLabel ? `${pct}% ${meterLabel}` : undefined}>
-            {pct}%
-          </span>
-        </div>
-      )}
-      {caption && <p className="kpi-card__caption">{caption}</p>}
+        )}
+
+        {columns.length > 0 && (
+          <dl className="kpi-card__columns">
+            {columns.map((col, i) => (
+              <div key={col.label} className={`kpi-card__column${i === 0 ? ' kpi-card__column--tone' : ''}`}>
+                <dt>{col.label}</dt>
+                <dd>{col.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
     </article>
   );
 }

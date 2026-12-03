@@ -1,5 +1,6 @@
 /**
- * Money for the period: outstanding headline, paid share bar and the breakdown.
+ * Money for the period, in the Zoho Books "Total Payables" style:
+ * outstanding total, a paid-share bar, then the breakdown as labelled columns.
  * settlement = { trips, approved, damage, payable, paid, outstanding, due } from GET /api/dashboard.
  */
 import { formatMoney, share } from '../utils/format';
@@ -11,51 +12,46 @@ export default function SettlementPanel({ settlement }) {
 
   return (
     <div className="dash-settlement">
-      <div className="dash-settlement__headline">
-        <p className="dash-settlement__eyebrow">Outstanding</p>
-        <p className="dash-settlement__amount">{formatMoney(outstanding)}</p>
-        <p className="dash-settlement__sub">
-          {due > 0 ? (
-            <>
-              <strong>{formatMoney(due)}</strong> due now – POD verified
-            </>
-          ) : (
-            'Nothing due right now'
-          )}
-        </p>
-      </div>
+      <p className="dash-settlement__line">
+        Total outstanding <strong className="dash-settlement__amount">{formatMoney(outstanding)}</strong>
+      </p>
 
-      <div className="dash-settlement__progress">
-        <div className="dash-settlement__progress-head">
-          <span>Paid of net payable</span>
-          <span className="dash-settlement__progress-pct">{paidPct}%</span>
-        </div>
-        <span
-          className="dash-settlement__bar"
-          role="meter"
-          aria-label="Share of net payable already paid"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={paidPct}
-        >
-          <span className="dash-settlement__bar-fill" style={{ width: `${Math.min(paidPct, 100)}%` }} />
-        </span>
-      </div>
+      <span
+        className="dash-settlement__bar"
+        role="meter"
+        aria-label="Share of net payable already paid"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={paidPct}
+        title={`${paidPct}% of net payable paid`}
+      >
+        <span className="dash-settlement__bar-fill" style={{ width: `${Math.min(paidPct, 100)}%` }} />
+      </span>
+      <p className="dash-settlement__sub">
+        {paidPct}% paid ·{' '}
+        {due > 0 ? (
+          <>
+            <strong>{formatMoney(due)}</strong> due now (POD verified)
+          </>
+        ) : (
+          'nothing due right now'
+        )}
+      </p>
 
-      <dl className="dash-settlement__grid">
-        <div className="dash-settlement__item">
-          <dt>Approved value</dt>
+      <dl className="dash-settlement__columns">
+        <div className="dash-settlement__col dash-settlement__col--info">
+          <dt>Approved</dt>
           <dd>{formatMoney(approved)}</dd>
         </div>
-        <div className="dash-settlement__item dash-settlement__item--danger">
-          <dt>Damage deductions</dt>
+        <div className="dash-settlement__col dash-settlement__col--danger">
+          <dt>Deductions</dt>
           <dd>{damage > 0 ? `− ${formatMoney(damage)}` : formatMoney(0)}</dd>
         </div>
-        <div className="dash-settlement__item">
+        <div className="dash-settlement__col">
           <dt>Net payable</dt>
           <dd>{formatMoney(payable)}</dd>
         </div>
-        <div className="dash-settlement__item dash-settlement__item--success">
+        <div className="dash-settlement__col dash-settlement__col--success">
           <dt>Paid</dt>
           <dd>{formatMoney(paid)}</dd>
         </div>

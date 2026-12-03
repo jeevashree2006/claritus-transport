@@ -173,3 +173,116 @@
     flex: 1;
   }
 }
+
+/* ---- Zoho Books look: flat panels with a ruled header -------------------- */
+.dashboard .card {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+.dashboard .card__header {
+  padding: var(--space-3) var(--space-5);
+  min-height: 52px;
+  border-bottom: 1px solid var(--color-border);
+}
+.dashboard .card__title {
+  font-size: 1.0625rem;
+  font-weight: var(--font-weight-medium);
+}
+.dashboard .card__title-icon {
+  display: none;
+}
+.dashboard .card__body {
+  padding: var(--space-5);
+}
+.dashboard .page-header__title {
+  font-weight: var(--font-weight-semibold);
+}
+
+/* ---- Zoho Books tab strip under the greeting ------------------------------ */
+.dashboard__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dashboard__tablist {
+  display: flex;
+  gap: var(--space-6);
+}
+
+.dashboard__tab {
+  margin: 0;
+  padding: var(--space-2) 2px var(--space-3);
+  border-bottom: 3px solid transparent;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text);
+}
+
+.dashboard__tab--active {
+  border-bottom-color: var(--color-primary);
+}
+
+.dashboard__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+
+.dashboard__updated {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* "This month ⌄"-style label on the right of each panel header. */
+.dashboard__card-period {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-muted);
+}
+
+/* ---- Requirements by stage: flat columns split by rules ------------------- */
+.dashboard .pipeline__step {
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.dashboard .pipeline__step + .pipeline__step {
+  border-left: 1px solid var(--color-border);
+}
+.dashboard .pipeline__step--active {
+  background: none;
+}
+.dashboard .pipeline__label {
+  font-size: 0.6875rem;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.dashboard .pipeline__count {
+  font-weight: var(--font-weight-medium);
+}
+.dashboard .pipeline__bar,
+.dashboard .pipeline__track,
+.dashboard .pipeline__fill {
+  border-radius: 2px;
+}
+
+@media (max-width: 767px) {
+  .dashboard__actions {
+    width: 100%;
+  }
+  .dashboard__actions .field {
+    flex: 1;
+  }
+}
+.dashboard .pipeline__steps {
+  gap: var(--space-3) 0;
+}
