@@ -1,103 +1,102 @@
+/* Zoho Books "Total Payables" style. Theme variables only. */
 .dash-settlement {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
-.dash-settlement__headline {
-  padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-hover);
-}
-
-.dash-settlement__eyebrow {
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.dash-settlement__amount {
-  margin-top: var(--space-1);
-  font-size: var(--font-size-2xl);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.dash-settlement__sub {
-  margin-top: var(--space-1);
-  font-size: var(--font-size-sm);
-}
-
-.dash-settlement__progress-head {
+.dash-settlement__line {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
-  margin-bottom: var(--space-2);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
-.dash-settlement__progress-pct {
-  font-weight: var(--font-weight-semibold);
+.dash-settlement__amount {
+  font-size: 1.5rem;
+  font-weight: var(--font-weight-medium);
   color: var(--color-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .dash-settlement__bar {
   display: block;
-  height: 10px;
-  border-radius: var(--radius-full);
-  background: var(--color-hover);
+  height: 8px;
+  border-radius: 2px;
+  background: var(--color-warning-soft);
   overflow: hidden;
 }
 
 .dash-settlement__bar-fill {
   display: block;
   height: 100%;
-  border-radius: var(--radius-full);
-  background: var(--color-primary);
-  transition: width var(--transition-base);
+  background: var(--color-success);
+  transition: width 0.6s ease-out;
 }
 
-.dash-settlement__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  margin: 0;
-}
-
-.dash-settlement__item {
-  --accent: var(--color-text);
-  min-width: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-.dash-settlement__item--danger {
-  --accent: var(--color-danger);
-}
-.dash-settlement__item--success {
-  --accent: var(--color-success);
-}
-
-.dash-settlement__item dt {
+.dash-settlement__sub {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
-.dash-settlement__item dd {
-  margin: var(--space-1) 0 0;
+.dash-settlement__sub strong {
+  color: var(--color-text);
+}
+
+/* Labelled figures split by rules (like CURRENT | OVERDUE in Zoho). */
+.dash-settlement__columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: var(--space-2) 0 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.dash-settlement__col {
+  min-width: 0;
+  padding: var(--space-3) var(--space-3) var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dash-settlement__col:nth-child(even) {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--color-border);
+}
+
+.dash-settlement__col dt {
+  font-size: 0.6875rem;
   font-weight: var(--font-weight-semibold);
-  color: var(--accent);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.dash-settlement__col--info dt {
+  color: var(--color-primary);
+}
+.dash-settlement__col--danger dt {
+  color: var(--color-danger);
+}
+.dash-settlement__col--success dt {
+  color: var(--color-success);
+}
+
+.dash-settlement__col dd {
+  margin: 2px 0 0;
+  font-size: var(--font-size-lg);
+  color: var(--color-text);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
 
 .dash-settlement__foot {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-settlement__bar-fill {
+    transition: none;
+  }
 }

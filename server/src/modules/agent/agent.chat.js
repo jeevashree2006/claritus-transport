@@ -5,7 +5,7 @@
  * passed to the manager whose number is set in Settings > WhatsApp chat (agent.answer.js).
  *
  * Conversation steps (agent_contacts.step)
- *   quote:         language -> enquiry -> rate | rate_typing | confirm_amount -> done
+ *   quote:         language -> enquiry -> rate | rate_typing | confirm_amount | confirm_high -> done
  *   trip_details:  vehicle -> driver | driver_details -> time | time_typing -> confirm -> done
  *
  * Stage changes still go through the Requirements module's functions (via agent.service.js), so the
@@ -166,6 +166,13 @@ export async function rateStats(r) {
   return suggestions.length ? { min: Math.min(...rates), max: Math.max(...rates), usual, suggestions } : null;
 }
 
+/** Above this a typed rate is "too high" to save without asking: past rates x factor, else distance x per-km cap. */
+export async function highQuoteLimit(r, stats) {
+  const s = stats === undefined ? await rateStats(r) : stats;
+  if (s) return Math.round(s.max * agentConfig.highQuoteFactor);
+  return Number(r.distance_km) > 0 ? Math.round(Number(r.distance_km) * agentConfig.maxRatePerKm) : null;
+}
+
 /* ------------------------------------------------------------------ manager / questions */
 
 async function callMe(base, question, what, { silent = false } = {}) {
@@ -210,6 +217,10 @@ function typedTap(c, body) {
       if (TYPED_CHANGE.test(s) || TYPED_NO.test(s)) return 'amt_change';
       if (TYPED_YES.test(s)) return `amt_yes_${Math.round(Number(c.quote_amount) * 1000)}`;
     }
+    if (step === 'confirm_high' && c.quote_amount) {
+      if (TYPED_CHANGE.test(s) || TYPED_NO.test(s)) return 'amt_change';
+      if (TYPED_YES.test(s)) return `amt_yes_${Math.round(Number(c.quote_amount))}`;
+    }
     return null;
   }
   if (step === 'driver') return TYPED_ME.test(s) ? 'driver_me' : null;
@@ -225,6 +236,7 @@ async function resendStep({ c, r, t, lang }) {
     if (r.current_stage !== STAGE.QUOTATIONS || c.step === 'done' || c.status === 'declined') return;
     if (c.step === 'rate' || c.step === 'rate_typing') return send(pool, { ...base, key: 'rateAsk', args: [r, await rateStats(r)] });
     if (c.step === 'confirm_amount' && c.quote_amount) return send(pool, { ...base, key: 'confirmAmount', args: [r, Number(c.quote_amount)] });
+    if (c.step === 'confirm_high' && c.quote_amount) return send(pool, { ...base, key: 'confirmHigh', args: [r, Number(c.quote_amount)] });
     return send(pool, { ...base, key: 'enquiry', args: [r, greetName(t)], kind: 'enquiry' });
   }
   if (r.current_stage === STAGE.BOOKING && c.status !== 'replied') return askTripStep(c, r, t, lang);
@@ -356,6 +368,8 @@ async function onQuote(base, body, tap, opts) {
   if (id === 'skip_load') return decline(base, 'Skipped this load');
   if (id === 'call_me') return callMe(base, '', 'asked for a call');
   if (id === 'rate_other' || id === 'amt_change') {
+    // "No, change it" on a too-high rate: drop it so it can't be saved before the new one comes.
+    if (id === 'amt_change' && c.step === 'confirm_high') await pool.query('UPDATE agent_contacts SET quote_amount = NULL WHERE id = ?', [c.id]);
     await setStep(c.id, 'rate_typing');
     return send(pool, { ...base, key: 'rateType', args: [r] });
   }
@@ -383,6 +397,23 @@ async function onQuote(base, body, tap, opts) {
       ]);
       await svc.addHistory(pool, r, STAGE.QUOTATIONS, 'agent_quote_unclear', `${t.name} wrote "${amount}" on WhatsApp; amount unclear, asked them to confirm`);
       if (!opts.silent) await send(pool, { ...base, key: 'confirmAmount', args: [r, amount] });
+      return;
+    }
+    const limit = await highQuoteLimit(r);
+    if (limit && amount > limit) {
+      // e.g. "800000" for a 354 km trip: likely a typing slip; ask before saving it.
+      await pool.query("UPDATE agent_contacts SET quote_amount = ?, status = 'replied', step = 'confirm_high', last_asked_at = NOW() WHERE id = ?", [
+        amount,
+        c.id,
+      ]);
+      await svc.addHistory(
+        pool,
+        r,
+        STAGE.QUOTATIONS,
+        'agent_quote_high',
+        `${t.name} wrote ${money(amount)} on WhatsApp; far above the usual rate (over ${money(limit)}), asked them to confirm`
+      );
+      if (!opts.silent) await send(pool, { ...base, key: 'confirmHigh', args: [r, amount] });
       return;
     }
     if (opts.silent) {
