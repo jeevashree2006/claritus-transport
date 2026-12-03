@@ -21,10 +21,12 @@ export function errorHandler(err, _req, res, _next) {
     return sendError(res, { status: err.statusCode, message: err.message, data: err.details });
   }
 
-  // Unexpected error: log the details, but never leak them to the client in production.
+  // Unexpected error: log the details on the server. They are shown to the client only when
+  // NODE_ENV=development is set explicitly (an unset NODE_ENV no longer leaks database messages).
   console.error('[error]', err);
+  const showDetails = !isProduction && process.env.NODE_ENV === 'development';
   return sendError(res, {
     status: 500,
-    message: isProduction ? 'Something went wrong. Try again.' : err.message || 'Something went wrong.',
+    message: showDetails ? err.message || 'Something went wrong.' : 'Something went wrong. Try again.',
   });
 }

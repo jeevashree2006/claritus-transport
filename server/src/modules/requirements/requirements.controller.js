@@ -5,6 +5,7 @@ import { AppError } from '../../utils/AppError.js';
 import { sendSuccess } from '../../utils/response.js';
 import * as service from './requirements.service.js';
 import { flaggedForApproval } from '../agent/agent.vetting.js';
+import { agentConfig } from '../agent/agent.config.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -123,6 +124,14 @@ const toAmount = (v) => {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 };
 
+// A truck rate outside this range is almost certainly a typing mistake (₹2, an extra zero...).
+// Same minimum the AI agent uses for WhatsApp quotes (AGENT_MIN_QUOTE_AMOUNT, default ₹1,000).
+export const MIN_RATE = agentConfig.minQuoteAmount;
+export const MAX_RATE = 10000000; // ₹1 crore
+const rateError = (n) =>
+  !(n > 0) ? 'Enter a valid amount' : n < MIN_RATE ? `A rate must be at least ₹${MIN_RATE.toLocaleString('en-IN')}` : n > MAX_RATE ? 'This amount looks too large' : null;
+const NOTE_MAX = 250;
+
 const VEHICLE_NO_RE = /^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{1,4}$/;
 const MOBILE_RE = /^[6-9]\d{9}$/;
 const UTR_RE = /^[A-Z0-9]{10,22}$/;
@@ -147,7 +156,8 @@ export async function recordQuotations(req, res) {
     const transporterId = toId(q?.transporterId);
     const amount = toAmount(q?.amount);
     if (!transporterId) continue;
-    if (!(amount > 0) || amount > 10000000) errors[`q_${transporterId}`] = 'Enter a valid amount';
+    const problem = rateError(amount);
+    if (problem) errors[`q_${transporterId}`] = problem;
     else quotes.push({ transporterId, amount });
   }
   if (!quotes.length && !Object.keys(errors).length) errors.quotes = 'Enter at least one quotation';
@@ -164,6 +174,7 @@ export async function approveRate(req, res) {
   const errors = {};
   if (!transporterId) errors.transporterId = 'Choose a transporter';
   if (!(approvedRate > 0)) errors.approvedRate = 'Enter the final rate';
+  else if (rateError(approvedRate)) errors.approvedRate = rateError(approvedRate);
   if (note && note.length > 300) errors.note = 'Keep the note under 300 characters';
   check(errors);
   // Transporter check (AI agent): a transporter marked "Check first" needs a written reason.
@@ -198,7 +209,10 @@ export async function bookVehicle(req, res) {
 export async function recordMilestone(req, res) {
   const milestone = text(req.body?.milestone);
   const note = text(req.body?.note) || null;
-  check(service.MILESTONES.some((m) => m.key === milestone) ? {} : { milestone: 'Unknown milestone' });
+  const errors = {};
+  if (!service.MILESTONES.some((m) => m.key === milestone)) errors.milestone = 'Unknown milestone';
+  if (note && note.length > NOTE_MAX) errors.note = `Keep the note under ${NOTE_MAX} characters`;
+  check(errors);
   const requirement = await service.recordMilestone(req.params.ref, { milestone, note }, req.user.id);
   return respond(res, requirement, 'Milestone recorded.');
 }
@@ -213,7 +227,9 @@ export async function recordDelivery(req, res) {
   if (!podNumber) errors.podNumber = 'Enter the POD number';
   else if (podNumber.length > 40) errors.podNumber = 'Keep it under 40 characters';
   if (!(damageAmount >= 0)) errors.damageAmount = 'Enter 0 or more';
+  else if (damageAmount > MAX_RATE) errors.damageAmount = 'This amount looks too large';
   if (damageAmount > 0 && !damageNote) errors.damageNote = 'Describe the damage or shortage';
+  if (damageNote && damageNote.length > NOTE_MAX) errors.damageNote = `Keep it under ${NOTE_MAX} characters`;
   check(errors);
   const requirement = await service.recordDelivery(req.params.ref, { podNumber, damageAmount, damageNote }, req.user.id);
   return respond(res, requirement, 'POD verified.');
@@ -225,6 +241,7 @@ export async function recordPayment(req, res) {
   const utr = text(req.body?.utr).toUpperCase();
   const errors = {};
   if (!(amount > 0)) errors.amount = 'Enter the amount paid';
+  else if (amount > MAX_RATE) errors.amount = 'This amount looks too large';
   if (!UTR_RE.test(utr)) errors.utr = 'Enter the UTR: 10 to 22 letters and numbers';
   check(errors);
   const requirement = await service.recordPayment(req.params.ref, { amount, utr }, req.user.id);

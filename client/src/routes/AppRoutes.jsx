@@ -2,7 +2,7 @@
  * All routes. Module routes are generated from config/menu.js -
  * don't add module routes by hand here.
  */
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import AppLayout from '../components/layout/AppLayout';
 import { Loader } from '../components/ui-kit';
 import { MENU } from '../config/menu';
@@ -10,6 +10,7 @@ import { getHomePath } from '../config/roles';
 import { useAuth } from '../context/AuthContext';
 import LoginPage from '../modules/auth/LoginPage';
 import { ProtectedRoute } from './ProtectedRoute';
+import { returnPath } from './returnPath';
 
 /** Sends a signed-in user to their role's home page. */
 function HomeRedirect() {
@@ -20,8 +21,9 @@ function HomeRedirect() {
 /** The login page is only for signed-out users. */
 function PublicOnlyRoute({ children }) {
   const { user, isLoading } = useAuth();
+  const location = useLocation();
   if (isLoading) return <Loader fullScreen label="Checking your session" />;
-  if (user) return <Navigate to={getHomePath(user.role)} replace />;
+  if (user) return <Navigate to={returnPath(location) || getHomePath(user.role)} replace />;
   return children;
 }
 

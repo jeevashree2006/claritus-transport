@@ -21,16 +21,21 @@ import { formatDate, formatDateTime, formatTonnes } from '../utils/format';
 export default function RequirementDetail({ requirementRef, nav }) {
   const [requirement, setRequirement] = useState(null);
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState('');
+  // { text, stage }: shown only while the requirement is still at the stage it was saved at.
+  const [saved, setSaved] = useState(null);
 
   // A stage form saved: show the fresh data from the server and a confirmation.
   const handleSaved = useCallback((updated) => {
     setRequirement(updated);
-    setSaved(updated.history[0]?.message || 'Saved.');
+    setSaved({ text: updated.history[0]?.message || 'Saved.', stage: updated.currentStage });
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+    // Opening another requirement: don't show the previous one or its message meanwhile.
+    setRequirement(null);
+    setError('');
+    setSaved(null);
     requirementsService
       .get(requirementRef)
       .then((data) => !cancelled && setRequirement(data))
@@ -87,7 +92,7 @@ export default function RequirementDetail({ requirementRef, nav }) {
 
       <StageStepper currentStage={r.currentStage} />
 
-      {saved && <Alert tone="success">{saved}</Alert>}
+      {saved && saved.stage === r.currentStage && <Alert tone="success">{saved.text}</Alert>}
 
       <div className="req-two-col">
         <div className="req-stack">

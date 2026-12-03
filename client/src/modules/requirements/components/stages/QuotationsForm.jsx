@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { IndianRupee, Save } from 'lucide-react';
 import { Alert, Button, Input } from '../../../../components/ui-kit';
 import useStageSubmit from '../../hooks/useStageSubmit';
+import { rateError } from '../../utils/format';
 import { requirementsService } from '../../services/requirementsService';
 import useAgentQuotes, { agentQuoteHint, agentQuoteValue } from '../../../agent/useAgentQuotes';
 import './StageForms.css';
@@ -28,7 +29,8 @@ export default function QuotationsForm({ requirement, onSaved }) {
     asked.forEach((t) => {
       const raw = valueFor(t);
       if (raw === undefined || raw === '') return;
-      if (!(Number(raw) > 0)) errors[`q_${t.id}`] = 'Enter a valid amount';
+      const msg = rateError(raw, '');
+      if (msg) errors[`q_${t.id}`] = msg;
       else quotes.push({ transporterId: t.id, amount: Number(raw) });
     });
     if (!quotes.length && !Object.keys(errors).length) {

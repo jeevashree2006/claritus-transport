@@ -133,24 +133,33 @@ const QUOTE_SCHEMA = {
 
 const DECLINE_RE = /\b(no vehicle|not available|vehicle (is )?not|sorry|can'?t|cannot|unable|no truck|not possible|busy|full)\b/i;
 
-/** Rule-based rate reader: the largest plausible rupee amount that isn't a phone number. */
+/**
+ * Rule-based rate reader: the LAST plausible rupee amount (a later message corrects an earlier one).
+ * Dates, vehicle numbers and phone numbers are removed first, and a bare year (2025) is not an amount.
+ */
 export function ruleQuote(text) {
-  const clean = String(text || '');
+  const raw = String(text || '');
+  const clean = raw
+    .replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/g, ' ') // dates: 15/12/2025, 15-12-25, 15.12.2025
+    .replace(/\b\d{4}[/.-]\d{1,2}[/.-]\d{1,2}\b/g, ' ') // dates: 2025-12-15
+    .replace(/\b(?!rs)[A-Z]{2}[\s-]?\d{1,2}[\s-]?[A-Z]{1,3}[\s-]?\d{4}\b/gi, ' ') // vehicle numbers: TN 70 AB 4521
+    .replace(/(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)/g, ' '); // phones: 9840012345, 98400 12345, +91 ...
   const candidates = [];
-  const re = /(?:₹|rs\.?|inr)?\s*(\d{1,3}(?:,\d{2,3})+|\d+(?:\.\d+)?)\s*(k|thousand|lakh|lakhs|lac|l)?\b/gi;
+  const re = /(₹|\brs\.?|\binr)?\s*(\d{1,3}(?:,\d{2,3})+|\d+(?:\.\d+)?)\s*(k|thousand|lakh|lakhs|lac|l)?\b/gi;
   for (const m of clean.matchAll(re)) {
-    const digits = m[1].replace(/,/g, '');
+    const digits = m[2].replace(/,/g, '');
     if (/^[6-9]\d{9}$/.test(digits)) continue; // mobile number
+    const unit = (m[3] || '').toLowerCase();
+    if (!m[1] && !unit && /^(19|20)\d{2}$/.test(digits)) continue; // a year, not a rate
     let value = Number(digits);
-    const unit = (m[2] || '').toLowerCase();
     if (unit === 'k' || unit === 'thousand') value *= 1000;
     else if (unit) value *= 100000;
     if (value >= 500 && value <= 10000000) candidates.push(Math.round(value));
   }
-  const amount = candidates.length ? Math.max(...candidates) : 0;
-  const declined = !amount && DECLINE_RE.test(clean);
+  const amount = candidates.length ? candidates[candidates.length - 1] : 0;
+  const declined = !amount && DECLINE_RE.test(raw);
   return {
-    intent: amount ? 'quote' : declined ? 'decline' : clean.includes('?') ? 'question' : 'other',
+    intent: amount ? 'quote' : declined ? 'decline' : raw.includes('?') ? 'question' : 'other',
     amount,
     vehicleAvailable: declined ? false : amount ? true : null,
     summary: amount ? `Quoted ₹${amount.toLocaleString('en-IN')}` : declined ? 'Declined / no vehicle' : 'Replied without a rate',

@@ -236,12 +236,24 @@ function DocumentItem({ requirementNo, doc, busy, run, setView }) {
 
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
 
-  const show = () =>
-    run('preview', async () => {
-      const url = await agentService.documentUrl(requirementNo, doc.id);
-      if (isPdf) window.open(url, '_blank', 'noopener');
-      else setPreview(url);
+  const show = () => {
+    // Open the PDF tab now, while the click still counts, so pop-up blockers allow it.
+    const tab = isPdf ? window.open('', '_blank') : null;
+    if (tab) tab.opener = null;
+    return run('preview', async () => {
+      try {
+        const url = await agentService.documentUrl(requirementNo, doc.id);
+        if (!isPdf) return setPreview(url);
+        if (tab) tab.location.href = url;
+        else window.open(url, '_blank', 'noopener');
+        setTimeout(() => URL.revokeObjectURL(url), 60000); // the tab has loaded it by then
+        return undefined;
+      } catch (err) {
+        tab?.close();
+        throw err;
+      }
     });
+  };
 
   const decide = (status) => {
     const text = note.trim();

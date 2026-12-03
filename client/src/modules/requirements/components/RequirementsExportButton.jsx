@@ -30,7 +30,7 @@ const EXPORT_COLUMNS = [
   { header: 'Last update at', value: (r) => r.lastUpdate?.at, type: 'datetime' },
 ];
 
-export default function RequirementsExportButton({ items = [], filter = 'all' }) {
+export default function RequirementsExportButton({ items = [], filter = 'all', disabled = false }) {
   const exportList = () =>
     downloadExcel(`requirements-${FILTER_NAMES[filter] || 'all'}-${fileDate()}.xlsx`, EXPORT_COLUMNS, items, {
       sheetName: 'Requirements',
@@ -43,7 +43,7 @@ export default function RequirementsExportButton({ items = [], filter = 'all' })
       size="sm"
       icon={Download}
       onClick={exportList}
-      disabled={!items.length}
+      disabled={disabled || !items.length}
     >
       Export
     </Button>

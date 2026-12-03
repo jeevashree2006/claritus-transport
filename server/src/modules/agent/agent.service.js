@@ -52,7 +52,7 @@ export async function loadRequirement(db, ref) {
        JOIN locations lt ON lt.id = r.to_location_id
        JOIN vehicle_types vt ON vt.id = r.vehicle_type_id
       WHERE ${byNo ? 'r.requirement_no = ?' : 'r.id = ?'} LIMIT 1`,
-    [byNo ? String(ref).toUpperCase() : Number(ref)]
+    [byNo ? String(ref).toUpperCase() : /^\d+$/.test(String(ref)) ? Number(ref) : 0]
   );
   if (!rows[0]) throw new AppError('Requirement not found.', 404);
   return rows[0];
@@ -119,6 +119,17 @@ export async function queueMessage(db, { contactId, requirementId, transporterId
 
 const busy = new Set(); // requirement ids being started, so two triggers never double-send
 
+/** True when the enquiry was recorded but the agent's start failed before any WhatsApp conversation was saved. */
+async function needsEnquiryResend(requirementId) {
+  const [[x]] = await pool.query(
+    `SELECT (SELECT status FROM agent_runs WHERE requirement_id = ?) AS run,
+            (SELECT COUNT(*) FROM agent_contacts WHERE requirement_id = ? AND purpose = 'quote') AS contacts,
+            (SELECT COUNT(*) FROM requirement_quotations WHERE requirement_id = ?) AS quotes`,
+    [requirementId, requirementId, requirementId]
+  );
+  return x.run === 'failed' && Number(x.contacts) === 0 && Number(x.quotes) === 0;
+}
+
 /**
  * Picks transporters and sends the enquiry for a requirement at the Enquiry stage.
  * `userId` is who started it (manual button) - otherwise the requirement's creator is recorded.
@@ -128,12 +139,27 @@ export async function startEnquiry(ref, { userId = null } = {}) {
   if (busy.has(r.id)) return;
   busy.add(r.id);
   try {
-    if (r.status !== 'open' || r.current_stage !== STAGE.ENQUIRY) {
+    // A previous start may have recorded the enquiry (stage moved to Quotations) but failed before the
+    // WhatsApp conversations were saved: then only the WhatsApp part is redone, to the same transporters.
+    const recovering = r.status === 'open' && r.current_stage === STAGE.QUOTATIONS && (await needsEnquiryResend(r.id));
+    if (!recovering && (r.status !== 'open' || r.current_stage !== STAGE.ENQUIRY)) {
       await setRun(pool, r.id, 'manual', { note: 'Enquiry was already handled by hand' });
       return;
     }
 
-    const { picks, basis, summary: why } = await selectTransporters(pool, r);
+    let picks, basis, why;
+    if (recovering) {
+      const [rows] = await pool.query(
+        `SELECT t.id, t.name FROM requirement_enquiry_recipients e JOIN transporters t ON t.id = e.transporter_id
+          WHERE e.requirement_id = ? AND t.is_active = 1 ORDER BY e.transporter_id`,
+        [r.id]
+      );
+      picks = rows.map((t) => ({ ...t, reason: 'Enquiry recorded earlier; WhatsApp sent again after a failed start' }));
+      basis = 'resend';
+      why = 'resent after a failed start';
+    } else {
+      ({ picks, basis, summary: why } = await selectTransporters(pool, r));
+    }
     if (!picks.length) {
       const note = 'No active transporter with a WhatsApp number. Add one on the Transporters page, then start the agent again.';
       await setRun(pool, r.id, 'no_transporter', { basis, note });
@@ -142,7 +168,9 @@ export async function startEnquiry(ref, { userId = null } = {}) {
     }
 
     // The Requirements module records the enquiry and moves the requirement to Quotations.
-    await requirements.sendEnquiry(r.requirement_no, { transporterIds: picks.map((p) => p.id) }, userId || r.created_by);
+    if (!recovering) {
+      await requirements.sendEnquiry(r.requirement_no, { transporterIds: picks.map((p) => p.id) }, userId || r.created_by);
+    }
 
     const conn = await pool.getConnection();
     try {
@@ -194,28 +222,52 @@ const SEND_ROUNDS = 10;
 const SEND_PARALLEL = Math.max(1, Math.min(Number(process.env.AGENT_SEND_PARALLEL) || 5, 20));
 
 /** Sends one queued message. Returns false when it has to wait for a retry (the rest of its lane waits too). */
+/** Marks a claimed message as not sent (no 'skipped' status exists, so it is 'failed' with the reason). */
+const skipMessage = (m, reason) =>
+  pool.query("UPDATE agent_messages SET status = 'failed', last_error = ?, status_at = NOW(), next_attempt_at = NULL WHERE id = ?", [
+    `Not sent: ${reason}`.slice(0, 300),
+    m.id,
+  ]);
+
+/** An enquiry or reminder is only worth sending while the requirement still waits for rates from this conversation. */
+async function stillWanted(m) {
+  if (!['enquiry', 'reminder'].includes(m.kind) || !m.requirement_id) return true;
+  const [[x]] = await pool.query(
+    `SELECT r.status, r.current_stage, c.status AS contactStatus FROM requirements r
+       LEFT JOIN agent_contacts c ON c.id = ? WHERE r.id = ?`,
+    [m.contact_id, m.requirement_id]
+  );
+  if (!x) return false;
+  return x.status === 'open' && x.current_stage === STAGE.QUOTATIONS && !['declined', 'closed'].includes(x.contactStatus);
+}
+
 async function sendOne(m) {
-  const [claim] = await pool.query("UPDATE agent_messages SET status = 'sending' WHERE id = ? AND status = 'queued'", [m.id]);
+  const [claim] = await pool.query("UPDATE agent_messages SET status = 'sending', status_at = NOW() WHERE id = ? AND status = 'queued'", [m.id]);
   if (!claim.affectedRows) return true;
   const attempts = m.attempts + 1;
+  let sent;
   try {
+    if (!(await stillWanted(m))) {
+      await skipMessage(m, 'the requirement moved on before it went out');
+      return true;
+    }
     const params = typeof m.template_params === 'string' ? JSON.parse(m.template_params) : m.template_params;
     const interactive = typeof m.interactive === 'string' ? JSON.parse(m.interactive) : m.interactive;
-    const sent = await sendMessage({
+    const withinWindow = await hasOpenWindow(m.transporter_id);
+    // Plain text (no template) outside the 24-hour window is dropped by WhatsApp: don't send it.
+    if (!params && !withinWindow && !isWhatsAppTestMode()) {
+      await skipMessage(m, 'the transporter has not written in the last 24 hours, and this message has no approved template');
+      return true;
+    }
+    sent = await sendMessage({
       to: m.phone,
       body: m.body,
       kind: m.kind,
       templateParams: params,
       interactive,
       lang: m.lang || 'en',
-      withinWindow: await hasOpenWindow(m.transporter_id),
+      withinWindow,
     });
-    await pool.query(
-      `UPDATE agent_messages SET status = 'sent', attempts = ?, wa_message_id = ?, test_mode = ?, status_at = NOW(),
-              last_error = ?, next_attempt_at = NULL WHERE id = ?`,
-      [attempts, sent.id, sent.testMode ? 1 : 0, sent.unconfirmed ? UNCONFIRMED_NOTE : null, m.id]
-    );
-    return true;
   } catch (error) {
     const retry = error instanceof WhatsAppError ? error.retryable : true;
     const giveUp = !retry || attempts >= MAX_SEND_ATTEMPTS;
@@ -230,14 +282,43 @@ async function sendOne(m) {
     console.warn(`[agent] Message ${m.id} ${giveUp ? 'failed' : 'will be retried'}: ${error.message}`);
     return giveUp; // a message waiting for a retry holds back the later ones to the same number (order matters)
   }
+  // WhatsApp has the message: from here on a database error must never queue it again (it would be sent twice).
+  // The WhatsApp id is saved first, so delivery receipts can still find the row.
+  try {
+    await pool.query("UPDATE agent_messages SET status = 'sent', wa_message_id = ?, status_at = NOW(), next_attempt_at = NULL WHERE id = ?", [
+      sent.id,
+      m.id,
+    ]);
+    await pool.query(
+      "UPDATE agent_messages SET attempts = ?, test_mode = ?, last_error = IF(status = 'sent', ?, last_error) WHERE id = ?",
+      [attempts, sent.testMode ? 1 : 0, sent.unconfirmed ? UNCONFIRMED_NOTE : null, m.id]
+    );
+  } catch (error) {
+    console.error(`[agent] Message ${m.id} was sent (WhatsApp id ${sent.id}) but could not be marked as sent: ${error.message}`);
+  }
+  return true;
 }
 
 async function sendQueued() {
+  // 'sending' left behind by a restart goes back to the queue after 10 minutes - only when WhatsApp's id was
+  // never saved (a row with an id did go out), and only for messages from the last day (older ones are stale).
+  await pool.query(
+    `UPDATE agent_messages SET status = 'queued', next_attempt_at = NOW()
+      WHERE direction = 'out' AND status = 'sending' AND wa_message_id IS NULL
+        AND (status_at IS NULL OR status_at < NOW() - INTERVAL 10 MINUTE)
+        AND created_at > NOW() - INTERVAL 1 DAY`
+  );
   for (let round = 0; round < SEND_ROUNDS; round++) {
+    // A number with an older message still waiting (retry not due yet, or being sent) waits too, so the order stays.
     const [due] = await pool.query(
-      `SELECT id, transporter_id, kind, lang, phone, body, template_params, interactive, attempts FROM agent_messages
-        WHERE direction = 'out' AND status = 'queued' AND next_attempt_at <= NOW()
-        ORDER BY id LIMIT ${SEND_BATCH}`
+      `SELECT m.id, m.contact_id, m.requirement_id, m.transporter_id, m.kind, m.lang, m.phone, m.body, m.template_params, m.interactive, m.attempts
+         FROM agent_messages m
+        WHERE m.direction = 'out' AND m.status = 'queued' AND m.next_attempt_at <= NOW()
+          AND NOT EXISTS (SELECT 1 FROM agent_messages o
+                           WHERE o.direction = 'out' AND o.phone = m.phone AND o.id < m.id
+                             AND ((o.status = 'sending' AND o.wa_message_id IS NULL AND o.created_at > NOW() - INTERVAL 1 DAY)
+                               OR (o.status = 'queued' AND o.next_attempt_at > NOW())))
+        ORDER BY m.id LIMIT ${SEND_BATCH}`
     );
     if (!due.length) return;
     // One lane per phone number, oldest message first.
@@ -292,6 +373,9 @@ function withLock(key, fn) {
  *  3. a requirement number written in the text, e.g. "REQ-0006 rate 46000"
  *  4. the open conversation we asked most recently
  */
+// Indian vehicle number with its letter series (TN 70 AB 4521, KA01MX1234); "rs 45 0000" is not one.
+const VEHICLE_NO_RE = /\b(?!rs)[A-Z]{2}[\s-]?\d{1,2}[\s-]?[A-Z]{1,3}[\s-]?\d{4}\b/i;
+
 async function findContact(transporterId, { contextWaId = null, requirementId = null, body = '' } = {}) {
   if (contextWaId) {
     const [rows] = await pool.query(
@@ -306,7 +390,9 @@ async function findContact(transporterId, { contextWaId = null, requirementId = 
       WHERE c.transporter_id = ? AND r.status = 'open'
         AND ((c.purpose = 'trip_details' AND r.current_stage = ${STAGE.BOOKING})
           OR (c.purpose = 'quote' AND r.current_stage IN (${STAGE.QUOTATIONS}, ${STAGE.RATE_APPROVAL})))
-      ORDER BY c.last_asked_at DESC, (c.purpose = 'trip_details') DESC, c.id DESC`,
+      ORDER BY (c.status IN ('declined', 'closed') OR COALESCE(c.step, '') = 'done'
+                OR (c.purpose = 'trip_details' AND c.status = 'replied')) ASC,
+               c.last_asked_at DESC, (c.purpose = 'trip_details') DESC, c.id DESC`,
     [transporterId]
   );
   if (requirementId) return open.find((c) => c.requirement_id === requirementId) || null;
@@ -317,6 +403,11 @@ async function findContact(transporterId, { contextWaId = null, requirementId = 
     const hit = open.find((c) => Number(String(c.requirement_no).replace(/\D/g, '')) === Number(mentioned[1]));
     if (hit) return hit;
   }
+  // A vehicle number ("TN 70 AB 4521") answers the truck-details question, not a rate question.
+  if (VEHICLE_NO_RE.test(String(body))) {
+    const trip = open.find((c) => c.purpose === 'trip_details');
+    if (trip) return trip;
+  }
   return open[0];
 }
 
@@ -326,14 +417,18 @@ async function findContact(transporterId, { contextWaId = null, requirementId = 
  * (taps can also be recognised by their title, e.g. template quick replies and simulated replies).
  * Returns { stored, contactId, handled }.
  */
-export async function handleIncoming({ from, text, waId = null, contextWaId = null, requirementId = null, buttonId = null }) {
+export async function handleIncoming({ from, text, waId = null, contextWaId = null, requirementId = null, buttonId = null, buttonPayload = null }) {
   const body = String(text || '').trim();
   const [transporters] = await pool.query(
     "SELECT id, name, whatsapp FROM transporters WHERE RIGHT(REGEXP_REPLACE(whatsapp, '[^0-9]', ''), 10) = ? ORDER BY is_active DESC LIMIT 1",
     [last10(from)]
   );
   const t = transporters[0] || null;
-  const tap = t ? await chat.findTap(t.id, body, buttonId) : null;
+  // The message replied to (WhatsApp context) decides which conversation a tap belongs to; a template
+  // quick reply's payload is tried as a button id, then its title.
+  const tap = t
+    ? await chat.findTap(t.id, body, buttonId || buttonPayload || null, { contextWaId, titleFallback: !buttonId })
+    : null;
 
   // A tap belongs to the conversation of the message it was under; typed text is matched as before.
   let contact = null;
@@ -358,6 +453,91 @@ export async function handleIncoming({ from, text, waId = null, contextWaId = nu
   // Show the message on the trip it was about.
   if (handledFor && ins.insertId) await pool.query('UPDATE agent_messages SET requirement_id = ? WHERE id = ? AND requirement_id IS NULL', [handledFor, ins.insertId]);
   return { stored: true, contactId: null, handled: Boolean(handledFor) };
+}
+
+/* ------------------------------------------------------------------ incoming retries */
+
+const INCOMING_TRIES = 3; // the first try plus two retries (after 1 and 5 minutes)
+
+/**
+ * Runs an incoming WhatsApp message (kind 'text' or 'media') through its handler. The webhook has
+ * already answered Meta, so a failure would lose the message: it is kept as a 'failed' incoming
+ * row with what is needed to run it again, and the worker retries it (retryIncoming).
+ */
+export async function processIncoming(kind, args, attempt = 0) {
+  try {
+    return kind === 'media' ? await handleIncomingMedia(args) : await handleIncoming(args);
+  } catch (error) {
+    console.error(`[agent:webhook] ${kind} message failed (try ${attempt + 1}): ${error.message}`);
+    if (!args?.waId || args.buffer) return null; // test uploads (with a file buffer) aren't retried
+    const tries = attempt + 1;
+    const retryIn = tries >= INCOMING_TRIES ? null : tries === 1 ? 1 : 5; // minutes; null = give up
+    const saved = JSON.stringify({ retry: { kind, args } });
+    const note = `${retryIn ? 'Will retry' : 'Gave up'}: ${error.message}`.slice(0, 300);
+    try {
+      const [upd] = await pool.query(
+        `UPDATE agent_messages SET status = 'failed', attempts = ?, last_error = ?, template_params = ?, status_at = NOW(),
+                next_attempt_at = IF(? IS NULL, NULL, NOW() + INTERVAL ? MINUTE)
+          WHERE wa_message_id = ? AND direction = 'in'`,
+        [tries, note, saved, retryIn, retryIn || 0, args.waId]
+      );
+      if (!upd.affectedRows) {
+        // It failed before it was stored: keep it so it can be retried.
+        await pool.query(
+          `INSERT IGNORE INTO agent_messages (direction, kind, phone, body, status, attempts, last_error, template_params, wa_message_id, next_attempt_at, status_at)
+           VALUES ('in', ?, ?, ?, 'failed', ?, ?, ?, ?, IF(? IS NULL, NULL, NOW() + INTERVAL ? MINUTE), NOW())`,
+          [
+            kind === 'media' ? 'pod' : 'reply',
+            String(args.from || ''),
+            String(kind === 'media' ? `[file: ${args.fileName || ''}]` : args.text || '(no text)').slice(0, 1000),
+            tries,
+            note,
+            saved,
+            args.waId,
+            retryIn,
+            retryIn || 0,
+          ]
+        );
+      }
+    } catch (e) {
+      console.error(`[agent:webhook] could not keep the failed message for a retry: ${e.message}`);
+    }
+    return null;
+  }
+}
+
+/** Worker step: runs failed incoming messages again (each one at most INCOMING_TRIES times, within a day). */
+async function retryIncoming() {
+  const [rows] = await pool.query(
+    `SELECT id, attempts, template_params FROM agent_messages
+      WHERE direction = 'in' AND status = 'failed' AND next_attempt_at IS NOT NULL AND next_attempt_at <= NOW()
+        AND created_at >= NOW() - INTERVAL 1 DAY
+      ORDER BY id LIMIT 10`
+  );
+  for (const m of rows) {
+    let saved = null;
+    try {
+      saved = typeof m.template_params === 'string' ? JSON.parse(m.template_params) : m.template_params;
+    } catch {
+      saved = null;
+    }
+    if (!saved?.retry?.args?.waId) {
+      await pool.query('UPDATE agent_messages SET next_attempt_at = NULL WHERE id = ?', [m.id]);
+      continue;
+    }
+    // A file that was already saved (the failure came after that) is never saved twice.
+    if (saved.retry.kind === 'media' && saved.retry.args.mediaId) {
+      const [[doc]] = await pool.query('SELECT id FROM agent_documents WHERE wa_media_id = ? LIMIT 1', [saved.retry.args.mediaId]);
+      if (doc) {
+        await pool.query("UPDATE agent_messages SET next_attempt_at = NULL, last_error = 'The file was already saved' WHERE id = ?", [m.id]);
+        continue;
+      }
+    }
+    // Remove the failed copy (claiming it), so the handler stores the message again as it normally would.
+    const [del] = await pool.query("DELETE FROM agent_messages WHERE id = ? AND direction = 'in' AND status = 'failed'", [m.id]);
+    if (!del.affectedRows) continue;
+    await processIncoming(saved.retry.kind, saved.retry.args, Number(m.attempts) || 1);
+  }
 }
 
 const FIELD_LABELS = { vehicle_no: 'vehicle number', driver_name: 'driver name', driver_mobile: 'driver mobile number' };
@@ -455,8 +635,12 @@ export async function remindNow(ref) {
 
 /* ------------------------------------------------------------------ 4b. saving the quotations */
 
-// A rate waiting for the transporter to confirm it (far too high) is not clear yet either.
-const isClearQuote = (c) => c.quote_amount !== null && Number(c.quote_amount) >= agentConfig.minQuoteAmount && c.step !== 'confirm_high';
+// A rate waiting for the transporter to confirm it (far too high) is not clear yet either; a withdrawn one never is.
+const isClearQuote = (c) =>
+  c.status !== 'declined' && c.quote_amount !== null && Number(c.quote_amount) >= agentConfig.minQuoteAmount && c.step !== 'confirm_high';
+// The same test in SQL (on agent_contacts c), so requirements that can't be saved yet don't fill the batch.
+const CLEAR_QUOTE_SQL = `(c.status <> 'declined' AND c.quote_amount IS NOT NULL AND c.quote_amount >= ${Number(agentConfig.minQuoteAmount) || 0}
+   AND COALESCE(c.step, '') <> 'confirm_high')`;
 const hasAnswered = (c) => isClearQuote(c) || c.status === 'declined';
 
 /**
@@ -472,7 +656,10 @@ async function autoSaveQuotations() {
        FROM requirements r JOIN agent_contacts c ON c.requirement_id = r.id AND c.purpose = 'quote'
       WHERE r.status = 'open' AND r.current_stage = ${STAGE.QUOTATIONS}
       GROUP BY r.id, r.requirement_no, r.created_by
-      LIMIT 20`,
+     HAVING SUM(${CLEAR_QUOTE_SQL}) > 0
+        AND (timeUp OR SUM(${CLEAR_QUOTE_SQL} OR c.status = 'declined') = COUNT(*))
+      ORDER BY r.id
+      LIMIT 50`,
     [agentConfig.quoteWindowMinutes]
   );
   for (const row of due) {
@@ -647,7 +834,7 @@ async function agentHandles(requirementId) {
  * ("REQ-0012"), otherwise the latest one. `buffer` is given for simulated messages; otherwise the
  * file is downloaded from WhatsApp. `requirementId` pins the trip (simulated from a requirement screen).
  */
-export async function handleIncomingMedia({ from, waId, mediaId = null, mime, fileName, caption = '', buffer = null, requirementId = null }) {
+export async function handleIncomingMedia({ from, waId, mediaId = null, mime, fileName, caption = '', buffer = null, requirementId = null, fileSize = null }) {
   const [transporters] = await pool.query(
     "SELECT id, name, whatsapp FROM transporters WHERE RIGHT(REGEXP_REPLACE(whatsapp, '[^0-9]', ''), 10) = ? ORDER BY is_active DESC LIMIT 1",
     [last10(from)]
@@ -682,8 +869,14 @@ export async function handleIncomingMedia({ from, waId, mediaId = null, mime, fi
     await chat.notify(pool, { r, transporterId: t.id, key: 'podWrongType', kind: 'follow_up' });
     return { stored: false, requirementId: r.id };
   }
-  const file = buffer ? { buffer } : await downloadMedia(mediaId);
-  if (file.buffer.length > MAX_DOCUMENT_BYTES) {
+  // The size is checked before the file is read into memory (webhook file_size, then Meta's file_size / Content-Length).
+  const file =
+    Number(fileSize) > MAX_DOCUMENT_BYTES
+      ? { buffer: null, tooLarge: true }
+      : buffer
+        ? { buffer }
+        : await downloadMedia(mediaId, { maxBytes: MAX_DOCUMENT_BYTES });
+  if (file.tooLarge || !file.buffer || file.buffer.length > MAX_DOCUMENT_BYTES) {
     await chat.notify(pool, { r, transporterId: t.id, key: 'podTooLarge', kind: 'follow_up' });
     return { stored: false, requirementId: r.id };
   }
@@ -740,7 +933,14 @@ async function requestPods() {
         AND (ar.status IS NULL OR ar.status <> 'skipped')
         AND t.whatsapp IS NOT NULL AND TRIM(t.whatsapp) <> ''
         AND NOT EXISTS (SELECT 1 FROM agent_documents d WHERE d.requirement_id = r.id AND d.review_status IN ('pending','verified'))
-      LIMIT 20`
+        AND NOT EXISTS (SELECT 1 FROM agent_messages pm WHERE pm.requirement_id = r.id AND pm.direction = 'out' AND pm.kind = 'pod_request'
+              AND pm.created_at > NOW() - INTERVAL ? MINUTE
+              AND NOT EXISTS (SELECT 1 FROM agent_documents d2 WHERE d2.requirement_id = r.id AND d2.review_status = 'rejected' AND d2.reviewed_at > pm.created_at))
+        AND (SELECT COUNT(*) FROM agent_messages pm WHERE pm.requirement_id = r.id AND pm.direction = 'out' AND pm.kind = 'pod_request'
+              AND NOT EXISTS (SELECT 1 FROM agent_documents d3 WHERE d3.requirement_id = r.id AND d3.review_status = 'rejected' AND d3.reviewed_at > pm.created_at)) <= ?
+      ORDER BY r.id
+      LIMIT 50`,
+    [agentConfig.tripReminderAfterMinutes, agentConfig.maxReminders]
   );
   for (const row of rows) {
     const [[asked]] = await pool.query(
@@ -1074,6 +1274,7 @@ async function tick() {
         autoBookVehicles,
         requestPods,
         sendDueReminders,
+        retryIncoming,
         sendQueued,
       ]) {
         try {
@@ -1283,7 +1484,8 @@ export async function getAgentView(ref) {
 /** "Start AI agent" button for requirements the agent didn't handle automatically. */
 export async function startManually(ref, userId) {
   const r = await loadRequirement(pool, ref);
-  if (r.status !== 'open' || r.current_stage !== STAGE.ENQUIRY) {
+  const resend = r.status === 'open' && r.current_stage === STAGE.QUOTATIONS && (await needsEnquiryResend(r.id));
+  if (!resend && (r.status !== 'open' || r.current_stage !== STAGE.ENQUIRY)) {
     throw new AppError('The agent can only send the enquiry while the requirement is at the Enquiry step.', 409);
   }
   await startEnquiry(r.id, { userId });

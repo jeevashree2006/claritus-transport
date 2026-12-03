@@ -57,16 +57,15 @@ webhook.post('/webhook', express.raw({ type: '*/*', limit: '2mb' }), async (req,
         // A photo or document (e.g. the POD): fetch it and attach it to the trip's Delivery step.
         const media = m.type === 'image' ? m.image : m.type === 'document' ? m.document : null;
         if (media?.id) {
-          await agent
-            .handleIncomingMedia({
+          await agent.processIncoming('media', {
               from: m.from,
               waId: m.id,
               mediaId: media.id,
               mime: media.mime_type,
               fileName: media.filename || `${m.type}-${m.id}`,
               caption: media.caption || '',
-            })
-            .catch((e) => console.error('[agent:webhook] media:', e.message));
+              fileSize: Number(media.file_size) || null, // checked before the file is downloaded (8 MB limit)
+          }); // a failure is kept and retried by the worker
           continue;
         }
         const text =
@@ -75,11 +74,12 @@ webhook.post('/webhook', express.raw({ type: '*/*', limit: '2mb' }), async (req,
           m.interactive?.button_reply?.title ??
           m.interactive?.list_reply?.title ??
           (m.type ? `(${m.type} message)` : '');
-        // Which button or list row was tapped (chat buttons have our ids; template quick replies are matched by title).
+        // Which button or list row was tapped (chat buttons have our ids; template quick replies carry a payload,
+        // tried as an id and then matched by title). The replied-to message (context) picks the conversation.
         const buttonId = m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null;
-        await agent
-          .handleIncoming({ from: m.from, text, waId: m.id, contextWaId: m.context?.id || null, buttonId })
-          .catch((e) => console.error('[agent:webhook] message:', e.message));
+        const buttonPayload = m.button?.payload || null;
+        // A failure is kept and retried by the worker.
+        await agent.processIncoming('text', { from: m.from, text, waId: m.id, contextWaId: m.context?.id || null, buttonId, buttonPayload });
       }
     }
   }
@@ -87,7 +87,8 @@ webhook.post('/webhook', express.raw({ type: '*/*', limit: '2mb' }), async (req,
 
 export function mountAgent(app) {
   app.use('/api/whatsapp', webhook);
-  agent.startWorker();
+  if (agentConfig.workerEnabled) agent.startWorker();
+  else console.log('[agent] Worker OFF (AGENT_WORKER=off): another server sends the WhatsApp messages for this database.');
 }
 
 /* ------------------------------------------------------------------ screen API (admin) */

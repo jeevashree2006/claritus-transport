@@ -60,10 +60,6 @@ export const day = (d, lang) => {
     : `${DAYS.en[x.getDay()]}, ${x.getDate()} ${MONTHS.en[x.getMonth()]}`;
 };
 export const money = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-
-/** "₹40,000 – ₹45,000", or just "₹73,000" when every recent rate was the same. */
-const rateRange = (stats) =>
-  Math.round(stats.min) === Math.round(stats.max) ? money(stats.min) : `${money(stats.min)} – ${money(stats.max)}`;
 const km = (r, lang) => (r.distance_km ? `${r.distance_km} ${lang === 'ta' ? 'கி.மீ' : 'km'}` : lang === 'ta' ? 'தூரம் பின்னர்' : 'distance to be confirmed');
 const qty = (r, lang) => `${Number(r.quantity_tonnes).toLocaleString('en-IN', { maximumFractionDigits: 2 })} ${lang === 'ta' ? 'டன்' : 'tonnes'}`;
 
@@ -153,29 +149,17 @@ const M = {
     interactive: (lang) => buttons(lang, 'avail_yes', 'skip_load', 'call_me'),
   },
 
-  /** Rate question, as a list of suggested amounts when there is route history. */
+  /**
+   * Rate question. Past rates on the route are never shown or suggested: they are other
+   * transporters' agreed rates and would anchor bids. (Route history is only used inside the
+   * agent, to ask before saving a very high rate.) Taps on old rate lists still work.
+   */
   rateAsk: {
-    body: (lang, r, stats) =>
+    body: (lang) =>
       lang === 'ta'
-        ? `சூப்பர் 👍 உங்க மொத்த ரேட் என்ன?${stats ? `\nஇந்த ரூட்ல சமீபத்து ரேட்: ${rateRange(stats)}\nகீழ ஒண்ணு தொடுங்க, இல்லனா டைப் பண்ணுங்க.` : '\nடைப் பண்ணுங்க (உதா: 45000)'}`
-        : `Great 👍 What's your total rate?${stats ? `\nRecent rates on this route: ${rateRange(stats)}\nTap one below, or just type it.` : '\nPlease type it (e.g. 45000)'}`,
-    interactive: (lang, r, stats) =>
-      stats
-        ? {
-            list: {
-              button: lang === 'ta' ? 'ரேட் தேர்வு' : 'Choose rate',
-              title: lang === 'ta' ? 'ரேட்' : 'Rates',
-              rows: [
-                ...stats.suggestions.map((n) => ({
-                  id: `rate_${n}`,
-                  title: money(n),
-                  description: n === stats.usual ? (lang === 'ta' ? 'சாதாரண ரேட்' : 'usual rate') : undefined,
-                })),
-                { id: 'rate_other', title: BUTTONS.rate_other[lang] },
-              ],
-            },
-          }
-        : null,
+        ? 'சூப்பர் 👍 உங்க மொத்த ரேட் என்ன?\nடைப் பண்ணுங்க (உதா: 45000)'
+        : "Great 👍 What's your total rate?\nPlease type it (e.g. 45000)",
+    interactive: () => null,
   },
 
   rateType: {
@@ -245,6 +229,11 @@ Is that the right rate?`,
   askDriverDetails: {
     body: (lang) =>
       lang === 'ta' ? 'டிரைவர் பேரும் போன் நம்பரும் அனுப்புங்க\n(உதா: ரவி 98765 43210)' : "Please send the driver's name and phone number\n(e.g. Ravi 98765 43210)",
+  },
+  /** "I'm driving" but we have no valid mobile number for them. */
+  askDriverMobile: {
+    body: (lang) =>
+      lang === 'ta' ? 'சரி 👍 உங்க மொபைல் நம்பர் அனுப்புங்க\n(உதா: 98765 43210)' : 'OK 👍 Please send your mobile number\n(e.g. 98765 43210)',
   },
   askTime: {
     body: (lang, r) =>

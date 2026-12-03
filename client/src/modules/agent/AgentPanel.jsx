@@ -70,14 +70,25 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
   // refresh the requirement too so the step card matches.
   const stageRef = useRef(stage);
   stageRef.current = stage;
+  // Only the newest call may update the screen: a slow, older reply (or one that lands after
+  // the panel closed or another requirement opened) is dropped.
+  const seq = useRef(0);
+  useEffect(() => () => {
+    seq.current += 1;
+  }, [ref]);
   const refresh = useCallback(async () => {
+    const mine = ++seq.current;
     try {
       const data = await agentService.get(ref);
+      if (mine !== seq.current) return;
       setView(data);
       setLoadError('');
-      if (data.stage !== stageRef.current) onChanged?.(await requirementsService.get(ref));
+      if (data.stage !== stageRef.current) {
+        const fresh = await requirementsService.get(ref);
+        if (mine === seq.current) onChanged?.(fresh);
+      }
     } catch (err) {
-      setLoadError(getErrorMessage(err));
+      if (mine === seq.current) setLoadError(getErrorMessage(err));
     }
   }, [ref, onChanged]);
 
@@ -106,6 +117,10 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
     }
   };
 
+  // The enquiry was recorded but the agent failed before any WhatsApp went out: offer "send" again.
+  const stuckAfterFailedStart =
+    stage === STAGE.QUOTATIONS && view?.run?.status === 'failed' && (view?.quotes?.length ?? 0) === 0;
+
   const action = view && (
     <span className="agent-panel__modes">
       <Badge tone={view.testMode ? 'warning' : 'success'}>{view.testMode ? 'WhatsApp: test mode' : 'WhatsApp: live'}</Badge>
@@ -133,11 +148,11 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
           {error && <Alert tone="danger">{error}</Alert>}
           {notice && <Alert tone="success">{notice}</Alert>}
 
-          {stage === STAGE.ENQUIRY && (
+          {(stage === STAGE.ENQUIRY || stuckAfterFailedStart) && (
             <EnquiryStep view={view} busy={busy} onStart={() => run('start', async () => setView(await agentService.start(ref)))} />
           )}
 
-          {(stage === STAGE.QUOTATIONS || stage === STAGE.RATE_APPROVAL) && (
+          {(stage === STAGE.QUOTATIONS || stage === STAGE.RATE_APPROVAL) && !stuckAfterFailedStart && (
             <QuotesStep
               requirement={requirement}
               view={view}

@@ -79,6 +79,7 @@ export async function getDashboard({ period } = {}) {
   // One row per requirement: period rows for the figures, open rows for the alerts.
   const [rows] = await pool.query(
     `SELECT r.id, r.requirement_no AS requirementNo, r.status, r.current_stage AS stage, r.created_at AS createdAt,
+            DATE_FORMAT(r.loading_date, '%Y-%m-%d') AS loadingDate,
             lf.name AS fromName, lt.name AS toName, vt.name AS vehicleType,
             COALESCE(tb.name, ta.name)                AS transporterName,
             b.vehicle_no                              AS vehicleNo,
@@ -233,7 +234,18 @@ export async function getDashboard({ period } = {}) {
   const awaitingPayment = atStage(8);
   const payable = awaitingPayment.reduce((s, r) => s + Number(r.approvedRate || 0) - Number(r.damageAmount || 0), 0);
 
+  // Loading date already gone (in the company's time zone) and still no vehicle booked.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const pastLoading = open.filter((r) => !r.booked && r.loadingDate && r.loadingDate < today);
+
   const alerts = [
+    pastLoading.length && {
+      id: 'past_loading',
+      tone: 'danger',
+      title: `${plural(pastLoading.length, 'requirement', 'requirements')} past the loading date with no vehicle`,
+      detail: `Oldest: ${pastLoading.map((r) => r.requirementNo).sort().slice(0, 3).join(', ')} – loading date passed, vehicle not booked yet`,
+      to: '/requirements',
+    },
     overdue.length && {
       id: 'delayed',
       tone: 'danger',

@@ -38,6 +38,7 @@ export default function AuditLogsPage() {
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [exportWarning, setExportWarning] = useState('');
   const [selected, setSelected] = useState(null);
 
   useEffect(() => {
@@ -78,8 +79,9 @@ export default function AuditLogsPage() {
   const exportExcel = async () => {
     setExporting(true);
     setExportError('');
+    setExportWarning('');
     try {
-      await downloadAuditLogExcel(toQuery(applied));
+      setExportWarning(await downloadAuditLogExcel(toQuery(applied)));
     } catch (err) {
       setExportError(getErrorMessage(err, "Couldn't export the audit log. Try again."));
     } finally {
@@ -109,6 +111,7 @@ export default function AuditLogsPage() {
       />
 
       {exportError && <Alert tone="danger">{exportError}</Alert>}
+      {exportWarning && <Alert tone="warning">{exportWarning}</Alert>}
 
       <Alert tone="info" title="What is audited server-side">
         Sign-ins (successful and failed), transporters (create, edit, activate or deactivate, bank details submitted,

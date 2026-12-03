@@ -8,7 +8,7 @@ import { Alert, Badge, Button, Input, Table } from '../../../../components/ui-ki
 import useVetting, { needsReason, vettingFor } from '../../../agent/useVetting';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
-import { formatDate, formatMoney } from '../../utils/format';
+import { formatDay, formatMoney, rateError } from '../../utils/format';
 import './StageForms.css';
 
 export default function RateApprovalForm({ requirement, onSaved }) {
@@ -32,7 +32,8 @@ export default function RateApprovalForm({ requirement, onSaved }) {
     event.preventDefault();
     const errors = {};
     if (!pick) errors.transporterId = 'Choose a transporter';
-    if (!(Number(rate) > 0)) errors.approvedRate = 'Enter the final rate';
+    const rateMsg = rateError(rate, 'Enter the final rate');
+    if (rateMsg) errors.approvedRate = rateMsg;
     if (flagged && !note.trim()) errors.note = 'Transporter check flagged this transporter. Give a reason for approving.';
     if (Object.keys(errors).length) return setFieldErrors(errors);
     return submit(() =>
@@ -109,7 +110,7 @@ export default function RateApprovalForm({ requirement, onSaved }) {
       {last && (
         <Alert tone="info">
           Last approved rate on this route: <strong>{formatMoney(last.rate)}</strong> ({last.transporterName},{' '}
-          {last.requirementNo}, {formatDate(String(last.at).slice(0, 10))})
+          {last.requirementNo}, {formatDay(last.at)})
         </Alert>
       )}
       {error && <Alert tone="danger">{error}</Alert>}

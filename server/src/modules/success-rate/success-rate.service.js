@@ -33,7 +33,7 @@ const toCode = (id) => `TR${String(id).padStart(4, '0')}`;
 function participation(row) {
   if (!row.isActive) return { key: 'deactivated', label: 'Deactivated' };
   if (row.enquiries === 0) return { key: 'not_asked', label: 'Not asked yet' };
-  if (row.quotes === 0) return { key: 'no_replies', label: 'No replies' };
+  if (row.replies === 0) return { key: 'no_replies', label: 'No replies' };
   if (row.replyRate >= 75) return { key: 'active', label: 'Active' };
   return { key: 'occasional', label: 'Occasional' };
 }
@@ -83,7 +83,9 @@ export async function getReport({ period } = {}) {
     `SELECT t.id, t.name, t.city, t.is_active,
             COALESCE(e.enquiries, 0)       AS enquiries,
             COALESCE(e.quotes, 0)          AS quotes,
+            COALESCE(e.replies, 0)         AS replies,
             e.avg_reply_minutes            AS avgReplyMinutes,
+            COALESCE(e.timed_replies, 0)   AS timedReplies,
             COALESCE(w.won, 0)             AS tripsWon,
             COALESCE(w.routes, 0)          AS routesServed,
             COALESCE(b.booked, 0)          AS booked,
@@ -95,11 +97,20 @@ export async function getReport({ period } = {}) {
          SELECT er.transporter_id,
                 COUNT(*)                                                  AS enquiries,
                 COUNT(q.id)                                               AS quotes,
+                -- Any answer counts as a reply: a quote, or "no truck" / "not available" on WhatsApp.
+                SUM(q.id IS NOT NULL OR ac.status IN ('replied', 'declined')) AS replies,
+                -- sent_at can be empty (the enquiry is queued and sent later): fall back to when it was recorded.
                 AVG(CASE WHEN q.id IS NOT NULL
-                         THEN GREATEST(TIMESTAMPDIFF(MINUTE, er.sent_at, q.received_at), 0) END) AS avg_reply_minutes
+                         THEN GREATEST(TIMESTAMPDIFF(MINUTE, COALESCE(er.sent_at, eh.at), q.received_at), 0) END) AS avg_reply_minutes,
+                SUM(q.id IS NOT NULL AND COALESCE(er.sent_at, eh.at) IS NOT NULL) AS timed_replies
            FROM requirement_enquiry_recipients er
            LEFT JOIN requirement_quotations q
                   ON q.requirement_id = er.requirement_id AND q.transporter_id = er.transporter_id
+           LEFT JOIN agent_contacts ac
+                  ON ac.requirement_id = er.requirement_id AND ac.transporter_id = er.transporter_id AND ac.purpose = 'quote'
+           LEFT JOIN (
+             SELECT requirement_id, MIN(created_at) AS at FROM requirement_history WHERE stage = 2 GROUP BY requirement_id
+           ) eh ON eh.requirement_id = er.requirement_id
           WHERE er.requirement_id IN (${inPeriod.sql})
           GROUP BY er.transporter_id
        ) e ON e.transporter_id = t.id
@@ -144,10 +155,13 @@ export async function getReport({ period } = {}) {
       isActive: Boolean(r.is_active),
       enquiries: Number(r.enquiries),
       quotes: Number(r.quotes),
-      awaitingReply: Number(r.enquiries) - Number(r.quotes),
-      replyRate: pct(Number(r.quotes), Number(r.enquiries)),
+      replies: Number(r.replies), // quotes + "no truck" answers
+      awaitingReply: Number(r.enquiries) - Number(r.replies),
+      replyRate: pct(Number(r.replies), Number(r.enquiries)),
+      quoteRate: pct(Number(r.quotes), Number(r.enquiries)),
       avgReplyHours: r.avgReplyMinutes === null ? null : round1(Number(r.avgReplyMinutes) / 60),
       avgReplyMinutes: r.avgReplyMinutes === null ? null : Number(r.avgReplyMinutes),
+      timedReplies: Number(r.timedReplies),
       tripsWon: Number(r.tripsWon),
       routesServed: Number(r.routesServed),
       booked: Number(r.booked),
@@ -166,9 +180,12 @@ export async function getReport({ period } = {}) {
   const late = sum('lateReporting');
   const activeTransporters = transporters.filter((t) => t.isActive);
   const quotingTransporters = activeTransporters.filter((t) => t.quotes > 0).length;
-  // Average over all replies (each transporter's average weighted by its number of replies).
-  const avgReplyHours = quotes
-    ? round1(transporters.reduce((s, t) => s + (t.avgReplyMinutes ?? 0) * t.quotes, 0) / quotes / 60)
+  const replies = sum('replies');
+  // Average over the replies whose time is known (each transporter's average weighted by that count);
+  // replies without a time are left out instead of counting as 0 minutes.
+  const timed = transporters.reduce((s, t) => s + (t.avgReplyMinutes === null ? 0 : t.timedReplies), 0);
+  const avgReplyHours = timed
+    ? round1(transporters.reduce((s, t) => s + (t.avgReplyMinutes === null ? 0 : t.avgReplyMinutes * t.timedReplies), 0) / timed / 60)
     : null;
 
   // ---- Conversion funnel: requirements that reached each stage -----------
@@ -195,7 +212,9 @@ export async function getReport({ period } = {}) {
       cancelled: Number(totals.cancelled || 0),
       enquiries,
       quotes,
-      replyRate: pct(quotes, enquiries),
+      replies,
+      replyRate: pct(replies, enquiries),
+      quoteRate: pct(quotes, enquiries),
       avgReplyHours,
       transportersQuoting: quotingTransporters,
       transportersActive: activeTransporters.length,
