@@ -168,9 +168,10 @@ export async function sendMessage({ to, body, kind, templateKind = kind, templat
 /**
  * Downloads a photo/document a transporter sent (incoming message with a media id).
  * Meta gives a short-lived URL first, then the file itself; both need the access token.
- * Returns { buffer, mime }.
+ * Returns { buffer, mime }, or { buffer: null, tooLarge: true } when the file is bigger than `maxBytes`
+ * (checked from Meta's file_size and the Content-Length header before the file is read into memory).
  */
-export async function downloadMedia(mediaId) {
+export async function downloadMedia(mediaId, { maxBytes = null } = {}) {
   if (isWhatsAppTestMode()) throw new WhatsAppError('WhatsApp is in test mode: files cannot be downloaded.');
   const { accessToken, apiVersion } = agentConfig.whatsapp;
   const auth = { Authorization: `Bearer ${accessToken}` };
@@ -182,8 +183,13 @@ export async function downloadMedia(mediaId) {
   if (!metaRes.ok || !meta.url) {
     throw new WhatsAppError(`WhatsApp media: ${meta.error?.message || `HTTP ${metaRes.status}`}`, { retryable: metaRes.status >= 500 });
   }
+  if (maxBytes && Number(meta.file_size) > maxBytes) return { buffer: null, tooLarge: true, mime: String(meta.mime_type || '') };
   const fileRes = await fetch(meta.url, { headers: auth, signal: AbortSignal.timeout(60000) });
   if (!fileRes.ok) throw new WhatsAppError(`WhatsApp media download: HTTP ${fileRes.status}`, { retryable: fileRes.status >= 500 });
+  if (maxBytes && Number(fileRes.headers.get('content-length')) > maxBytes) {
+    await fileRes.body?.cancel().catch(() => {});
+    return { buffer: null, tooLarge: true, mime: String(meta.mime_type || '') };
+  }
   const buffer = Buffer.from(await fileRes.arrayBuffer());
   return { buffer, mime: String(meta.mime_type || fileRes.headers.get('content-type') || '').split(';')[0].trim() };
 }
@@ -191,7 +197,9 @@ export async function downloadMedia(mediaId) {
 /** True when the webhook call really comes from Meta (X-Hub-Signature-256 over the raw body). */
 export function isValidSignature(rawBody, signatureHeader) {
   const secret = agentConfig.whatsapp.appSecret;
-  if (!secret) return process.env.NODE_ENV !== 'production'; // unsigned calls only outside production
+  // Without the app secret, unsigned calls are accepted only in WhatsApp test mode (no live keys) outside
+  // production. With live WhatsApp keys an unsigned call could fake transporter replies, so it is refused.
+  if (!secret) return process.env.NODE_ENV !== 'production' && isWhatsAppTestMode();
   if (!rawBody || !signatureHeader?.startsWith('sha256=')) return false;
   const expected = Buffer.from(`sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`);
   const given = Buffer.from(signatureHeader);

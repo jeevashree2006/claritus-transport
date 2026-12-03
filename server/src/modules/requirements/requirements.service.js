@@ -44,7 +44,7 @@ async function findActiveLocations(conn, ids) {
 
 const refWhere = (ref) => {
   const byNo = /^REQ-\d+$/i.test(String(ref));
-  return { sql: byNo ? 'r.requirement_no = ?' : 'r.id = ?', param: byNo ? String(ref).toUpperCase() : Number(ref) };
+  return { sql: byNo ? 'r.requirement_no = ?' : 'r.id = ?', param: byNo ? String(ref).toUpperCase() : /^\d+$/.test(String(ref)) ? Number(ref) : 0 };
 };
 
 async function addHistory(conn, requirementId, stage, action, message, userId) {
@@ -587,6 +587,31 @@ export function recordPayment(ref, { amount, utr }, userId) {
     const [[approval]] = await conn.query('SELECT approved_rate FROM requirement_rate_approvals WHERE requirement_id = ?', [req.id]);
     const [[delivery]] = await conn.query('SELECT damage_amount FROM requirement_deliveries WHERE requirement_id = ?', [req.id]);
     const payable = Number(approval.approved_rate) - Number(delivery?.damage_amount || 0);
+
+    // A payment needs the admin's final approval (given on the Payment step) and the
+    // transporter's bank details approved by a second person - checked here too, not only on screen.
+    const [[finalApproval]] = await conn.query(
+      'SELECT payable FROM agent_final_approvals WHERE requirement_id = ? FOR UPDATE',
+      [req.id]
+    );
+    if (!finalApproval) {
+      throw new AppError('Give the final approval on the Payment step before recording the payment.', 409);
+    }
+    const [[bank]] = await conn.query(
+      `SELECT t.name, t.bank_status, t.account_number, t.ifsc, t.account_holder
+         FROM requirement_rate_approvals a JOIN transporters t ON t.id = a.transporter_id
+        WHERE a.requirement_id = ? FOR UPDATE`,
+      [req.id]
+    );
+    if (!bank || bank.bank_status !== 'approved' || !bank.account_number || !bank.ifsc || !bank.account_holder) {
+      throw new AppError(
+        `${bank?.name || 'The transporter'} has no approved bank details. Approve them on the Transporters page first.`,
+        409
+      );
+    }
+    if (Math.abs(Number(finalApproval.payable) - payable) > 0.001) {
+      throw new AppError('The payable amount changed after the final approval. Ask the admin to approve it again.', 409);
+    }
 
     if (Math.abs(amount - payable) > 0.001) {
       throw new AppError(`The amount paid must equal the payable amount, ${money(payable)}.`, 400, {

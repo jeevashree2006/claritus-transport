@@ -287,9 +287,10 @@ export async function exportAuditLogs(filters = {}) {
     `SELECT * FROM (${UNIFIED_SOURCE}) x ${where}
       ORDER BY x.created_at DESC, x.source, x.sort_id DESC
       LIMIT ?`,
-    [...params, MAX_EXPORT_ROWS]
+    [...params, MAX_EXPORT_ROWS + 1] // one extra row tells us whether the export was cut off
   );
-  return rows.map(toEntry);
+  const truncated = rows.length > MAX_EXPORT_ROWS;
+  return { entries: rows.slice(0, MAX_EXPORT_ROWS).map(toEntry), truncated, maxRows: MAX_EXPORT_ROWS };
 }
 
 /** Users, modules and actions that appear in the log, for the filter dropdowns. */

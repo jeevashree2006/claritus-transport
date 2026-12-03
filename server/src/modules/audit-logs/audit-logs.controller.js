@@ -33,15 +33,22 @@ export async function options(_req, res) {
  */
 export async function exportEntries(req, res) {
   const filters = readFilters(req.query);
-  const entries = await auditService.exportAuditLogs(filters);
+  const { entries, truncated, maxRows } = await auditService.exportAuditLogs(filters);
 
   await auditService.recordAudit({
     req,
     module: 'audit_logs',
     action: 'exported',
-    summary: `Exported ${entries.length} audit log ${entries.length === 1 ? 'entry' : 'entries'} to Excel`,
-    newValues: { filters: { ...filters, page: undefined, pageSize: undefined }, rows: entries.length },
+    summary:
+      `Exported ${entries.length} audit log ${entries.length === 1 ? 'entry' : 'entries'} to Excel` +
+      (truncated ? ` (cut off at ${maxRows}; more entries matched)` : ''),
+    newValues: { filters: { ...filters, page: undefined, pageSize: undefined }, rows: entries.length, truncated },
   });
 
-  return sendSuccess(res, { message: 'Audit log export.', data: { entries } });
+  return sendSuccess(res, {
+    message: truncated
+      ? `Only the newest ${maxRows.toLocaleString('en-IN')} entries were exported. Narrow the dates or filters to export the rest.`
+      : 'Audit log export.',
+    data: { entries, truncated, maxRows },
+  });
 }

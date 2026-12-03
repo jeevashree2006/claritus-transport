@@ -118,7 +118,7 @@ export default function RequirementList({ nav }) {
             </Button>
           ))}
         </div>
-        <RequirementsExportButton items={items} filter={filter} />
+        <RequirementsExportButton items={items} filter={filter} disabled={loading || Boolean(error)} />
         <Button
           variant="ghost"
           size="sm"

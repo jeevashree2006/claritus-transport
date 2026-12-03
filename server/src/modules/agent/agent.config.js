@@ -76,6 +76,9 @@ export const agentConfig = {
   tripReminderAfterMinutes: int('AGENT_TRIP_REMINDER_AFTER_MINUTES', 5),
   maxReminders: int('AGENT_MAX_REMINDERS', 2),
   workerIntervalSeconds: Math.max(int('AGENT_WORKER_INTERVAL_SECONDS', 5), 2),
+  // AGENT_WORKER=off: this server never sends WhatsApp or runs the agent's background steps.
+  // For a second copy that shares another server's database: that server's worker does it all.
+  workerEnabled: String(process.env.AGENT_WORKER || 'on').toLowerCase() !== 'off',
 };
 
 export const isWhatsAppTestMode = () => !agentConfig.whatsapp.accessToken || !agentConfig.whatsapp.phoneNumberId;

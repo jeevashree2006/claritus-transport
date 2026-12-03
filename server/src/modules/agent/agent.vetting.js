@@ -60,7 +60,7 @@ async function loadRequirement(ref) {
        JOIN locations lt ON lt.id = r.to_location_id
        JOIN vehicle_types vt ON vt.id = r.vehicle_type_id
       WHERE ${byNo ? 'r.requirement_no = ?' : 'r.id = ?'} LIMIT 1`,
-    [byNo ? String(ref).toUpperCase() : Number(ref)]
+    [byNo ? String(ref).toUpperCase() : /^\d+$/.test(String(ref)) ? Number(ref) : 0]
   );
   if (!rows[0]) throw new AppError('Requirement not found.', 404);
   return rows[0];

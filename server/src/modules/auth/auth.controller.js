@@ -5,6 +5,7 @@ import { AppError } from '../../utils/AppError.js';
 import { sendSuccess } from '../../utils/response.js';
 import * as authService from './auth.service.js';
 import { recordAudit } from '../audit-logs/audit-logs.service.js';
+import { lockedMinutes, recordFailure, recordSuccess } from '../../utils/loginLimiter.js';
 
 export async function login(req, res) {
   const username = typeof req.body?.username === 'string' ? req.body.username : '';
@@ -14,10 +15,19 @@ export async function login(req, res) {
     throw new AppError('Enter your username and password.', 400);
   }
 
+  const ip = req.ip || 'unknown';
+  const key = username.trim().toLowerCase();
+  const wait = lockedMinutes(ip, key);
+  if (wait) {
+    throw new AppError(`Too many wrong passwords. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`, 429);
+  }
+
   let result;
   try {
     result = await authService.login(username, password);
+    recordSuccess(ip, key);
   } catch (error) {
+    if (error.statusCode === 401) recordFailure(ip, key);
     if (error.statusCode === 401 || error.statusCode === 403) {
       await recordAudit({ req, user: {}, module: 'auth', action: 'sign_in_failed', summary: 'Failed sign-in',
         recordType: 'users', recordLabel: username.trim().toLowerCase().slice(0, 150), newValues: { reason: error.message } });

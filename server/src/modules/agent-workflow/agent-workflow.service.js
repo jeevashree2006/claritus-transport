@@ -97,7 +97,7 @@ export async function getWorkflow(ref) {
        JOIN vehicle_types vt ON vt.id = r.vehicle_type_id
        LEFT JOIN users u ON u.id = r.created_by
       WHERE ${byNo ? 'r.requirement_no = ?' : 'r.id = ?'} LIMIT 1`,
-    [byNo ? String(ref).toUpperCase() : Number(ref)]
+    [byNo ? String(ref).toUpperCase() : /^\d+$/.test(String(ref)) ? Number(ref) : 0]
   );
   const r = rows[0];
   if (!r) throw new AppError('Requirement not found.', 404);

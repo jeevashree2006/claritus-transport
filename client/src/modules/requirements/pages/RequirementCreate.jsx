@@ -43,6 +43,7 @@ function validate(v) {
   }
   if (!v.material.trim()) e.material = 'Enter the material';
   if (!(Number(v.quantityTonnes) > 0)) e.quantityTonnes = 'Enter the quantity in tonnes';
+  else if (Number(v.quantityTonnes) > 1000) e.quantityTonnes = 'Quantity can be at most 1,000 tonnes';
   if (!v.vehicleTypeId) e.vehicleTypeId = 'Choose a vehicle type';
   if (!v.loadingDate) e.loadingDate = 'Choose the loading date';
   if (v.deliveryDate && v.loadingDate && v.deliveryDate < v.loadingDate) {

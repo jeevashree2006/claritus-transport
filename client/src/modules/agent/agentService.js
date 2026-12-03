@@ -29,6 +29,7 @@ export const agentService = {
     const { data } = await api.post(`${base(ref)}/documents`, file, {
       headers: { 'Content-Type': file.type, 'X-File-Name': encodeURIComponent(file.name) },
       transformRequest: [(body) => body], // send the file as it is, not as JSON
+      timeout: 120000, // big files on slow links
     });
     return data.data.agent;
   },
@@ -38,6 +39,7 @@ export const agentService = {
     const { data } = await api.post(`${base(ref)}/documents/simulate-whatsapp`, file, {
       headers: { 'Content-Type': file.type, 'X-File-Name': encodeURIComponent(file.name), 'X-Caption': encodeURIComponent(caption) },
       transformRequest: [(body) => body],
+      timeout: 120000,
     });
     return data.data.agent;
   },

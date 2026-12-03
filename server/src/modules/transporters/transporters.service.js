@@ -164,6 +164,25 @@ function rethrowDuplicate(error) {
   throw error;
 }
 
+/**
+ * WhatsApp replies are matched to a transporter by number, so two active transporters
+ * must never share one (replies could be saved under the wrong transporter).
+ */
+async function assertWhatsAppFree(db, whatsapp, exceptId = null) {
+  const digits = String(whatsapp || '').replace(/\D/g, '').slice(-10);
+  if (!digits) return;
+  const [[other]] = await db.query(
+    `SELECT id, name FROM transporters
+      WHERE is_active = 1 AND id <> ? AND RIGHT(REGEXP_REPLACE(whatsapp, '[^0-9]', ''), 10) = ? LIMIT 1`,
+    [exceptId || 0, digits]
+  );
+  if (other) {
+    throw new AppError(`${other.name} (${toCode(other.id)}) already uses this WhatsApp number.`, 409, {
+      errors: { whatsapp: `Already used by ${other.name}` },
+    });
+  }
+}
+
 async function lockTransporter(conn, id) {
   const [[row]] = await conn.query('SELECT * FROM transporters WHERE id = ? FOR UPDATE', [id]);
   if (!row) throw new AppError('Transporter not found.', 404);
@@ -447,6 +466,7 @@ export async function getTransporter(ref) {
  * @param input  { name, contactPerson, mobile, whatsapp, city, address, regularRoutes, bank: {...} | null }
  */
 export async function createTransporter(input, userId, req = null) {
+  await assertWhatsAppFree(pool, input.whatsapp);
   try {
     const [result] = await pool.query(
       `INSERT INTO transporters
@@ -500,6 +520,7 @@ export async function updateTransporter(ref, input, userId, req = null) {
   try {
     await inTransaction(async (conn) => {
       const row = await lockTransporter(conn, id);
+      if (row.is_active) await assertWhatsAppFree(conn, input.whatsapp, id);
 
       await conn.query(
         `UPDATE transporters
@@ -553,7 +574,8 @@ export async function updateTransporter(ref, input, userId, req = null) {
 export async function setActive(ref, isActive, req = null) {
   const id = parseRef(ref);
   if (!id) throw new AppError('Transporter not found.', 404);
-  const [[before]] = await pool.query('SELECT name, is_active FROM transporters WHERE id = ?', [id]);
+  const [[before]] = await pool.query('SELECT name, is_active, whatsapp FROM transporters WHERE id = ?', [id]);
+  if (isActive && before && !before.is_active) await assertWhatsAppFree(pool, before.whatsapp, id);
   const [result] = await pool.query('UPDATE transporters SET is_active = ? WHERE id = ?', [isActive ? 1 : 0, id]);
   if (result.affectedRows === 0) throw new AppError('Transporter not found.', 404);
   if (before && Boolean(before.is_active) !== Boolean(isActive)) {

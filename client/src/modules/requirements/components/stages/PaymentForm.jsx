@@ -20,8 +20,8 @@ export default function PaymentForm({ requirement, onSaved }) {
   const [utr, setUtr] = useState('');
   const [final, setFinal] = useState(null); // final approval (transporter details + POD), given before paying
   const [finalError, setFinalError] = useState(''); // the final approval section couldn't load
-  // Paying needs the final approval; if that section can't load, payment isn't blocked for good.
-  const canPay = Boolean(final?.approval) || Boolean(finalError);
+  // Paying needs the final approval (the server checks it too).
+  const canPay = Boolean(final?.approval);
   const { submitting, error, fieldErrors, setFieldErrors, submit } = useStageSubmit(onSaved);
 
   const handleSubmit = (event) => {
@@ -40,7 +40,7 @@ export default function PaymentForm({ requirement, onSaved }) {
       <FinalApproval requirementNo={requirement.requirementNo} onChange={setFinal} onLoadError={setFinalError} />
       {finalError && !final?.approval && (
         <Alert tone="warning" title="Final approval isn’t available right now">
-          Check the transporter’s bank details and the POD yourself before paying.
+          Payment needs the final approval. Reload the page to try again.
         </Alert>
       )}
       {error && <Alert tone="danger">{error}</Alert>}

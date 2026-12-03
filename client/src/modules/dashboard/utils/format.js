@@ -8,11 +8,11 @@ export function formatMoney(value) {
   return `₹${n.toLocaleString('en-IN', { maximumFractionDigits: Number.isInteger(n) ? 0 : 2 })}`;
 }
 
-/** Short form for tight spaces: ₹9.3 L, ₹1.2 Cr, ₹46,000. */
+/** Short form for tight spaces: ₹9.3 L, ₹1.2 Cr, ₹46,000. From ₹99.5 L it shows crores, so it never reads ₹100 L. */
 export function formatMoneyShort(value) {
   const n = Number(value || 0);
   const abs = Math.abs(n);
-  if (abs >= 1e7) return `₹${(n / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 1 })} Cr`;
+  if (abs >= 9.95e6) return `₹${(n / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 1 })} Cr`;
   if (abs >= 1e5) return `₹${(n / 1e5).toLocaleString('en-IN', { maximumFractionDigits: 1 })} L`;
   return `₹${Math.round(n).toLocaleString('en-IN')}`;
 }

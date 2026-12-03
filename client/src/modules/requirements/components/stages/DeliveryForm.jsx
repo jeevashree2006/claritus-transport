@@ -43,12 +43,12 @@ export default function DeliveryForm({ requirement, onSaved }) {
     if (Object.keys(errors).length) return setFieldErrors(errors);
     // A paper-checked POD is noted with the delivery so the history shows how it was verified.
     const paperNote = !pod.verified ? 'POD checked on paper (not uploaded)' : '';
-    const damageNote = [values.damageNote.trim(), paperNote].filter(Boolean).join(' · ');
+    const damageNote = [damage > 0 ? values.damageNote.trim() : '', paperNote].filter(Boolean).join(' · ');
     return submit(() =>
       requirementsService.recordDelivery(requirement.requirementNo, {
         podNumber: values.podNumber.trim(),
         damageAmount: damage,
-        damageNote: damageNote.slice(0, 300),
+        damageNote: damageNote.slice(0, 250),
       })
     );
   };
@@ -119,7 +119,7 @@ export default function DeliveryForm({ requirement, onSaved }) {
           name="damageNote"
           icon={MessageSquare}
           placeholder="Needed if there’s damage"
-          maxLength={300}
+          maxLength={250}
           value={values.damageNote}
           onChange={handleChange}
           error={fieldErrors.damageNote}
