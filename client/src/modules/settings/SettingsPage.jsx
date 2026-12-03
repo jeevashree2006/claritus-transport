@@ -1,8 +1,9 @@
 /**
  * Settings module entry point (route /settings, administrators only).
- * Business rules that the PRD says must be configured, not hardcoded. One tab per section;
- * the open tab is kept in the query string (/settings?tab=trips) so no routing file changes.
- * Unsaved edits are kept per tab while switching tabs.
+ * Business rules that the PRD says must be configured, not hardcoded.
+ *   /settings            -> "All Settings" hub: grouped cards of links (components/SettingsHub)
+ *   /settings?tab=trips  -> that section's editor, with the section list on the left
+ * Unsaved edits are kept per section while moving between the hub and the sections.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -10,10 +11,13 @@ import { RotateCcw } from 'lucide-react';
 import { Alert, Button, Loader, Modal, PageHeader } from '../../components/ui-kit';
 import { getErrorMessage } from '../../services/api';
 import SectionCard from './components/SectionCard';
-import SettingsTabs from './components/SettingsTabs';
+import SettingsHub from './components/SettingsHub';
+import SettingsNav from './components/SettingsNav';
 import { getFieldErrors, settingsService } from './services/settingsService';
 import { fromDraft, isChanged, toDraft } from './utils/settingValues';
 import './SettingsPage.css';
+
+const ORG_NAME = 'Claritas Recyclers Private Limited';
 
 const draftsFor = (section) => Object.fromEntries(section.settings.map((s) => [s.key, toDraft(s, s.value)]));
 
@@ -42,7 +46,8 @@ export default function SettingsPage() {
     load();
   }, [load]);
 
-  const activeKey = sections?.some((s) => s.key === params.get('tab')) ? params.get('tab') : sections?.[0]?.key;
+  const tab = params.get('tab');
+  const activeKey = sections?.some((s) => s.key === tab) ? tab : null; // null = the hub
   const active = sections?.find((s) => s.key === activeKey);
 
   const dirtyKeys = useMemo(() => {
@@ -65,10 +70,15 @@ export default function SettingsPage() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirtyKeys]);
 
-  const selectTab = (key) => {
+  // Moving to another section (or back to the hub) clears the last save/reset message.
+  useEffect(() => {
     setNotice(null);
-    setParams({ tab: key }, { replace: true });
-  };
+  }, [activeKey]);
+
+  // An unknown ?tab= falls back to the hub.
+  useEffect(() => {
+    if (sections && tab && !activeKey) setParams({}, { replace: true });
+  }, [sections, tab, activeKey, setParams]);
 
   const changeDraft = (settingKey, next) => {
     setDrafts((prev) => ({
@@ -168,19 +178,15 @@ export default function SettingsPage() {
     );
   }
 
+  if (!active) return <SettingsHub sections={sections} dirtyKeys={dirtyKeys} orgName={ORG_NAME} />;
+
   const isBusy = busy.section === active.key;
 
   return (
-    <>
-      {header}
-      <SettingsTabs sections={sections} activeKey={activeKey} dirtyKeys={dirtyKeys} onSelect={selectTab} />
+    <div className="settings-layout">
+      <SettingsNav sections={sections} activeKey={activeKey} dirtyKeys={dirtyKeys} />
 
-      <div
-        id={`settings-panel-${active.key}`}
-        role="tabpanel"
-        aria-labelledby={`settings-tab-${active.key}`}
-        className="settings-panel"
-      >
+      <div className="settings-panel">
         {notice && (
           <Alert tone={notice.tone} className="settings-notice">
             {notice.text}
@@ -222,6 +228,6 @@ export default function SettingsPage() {
           </p>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
