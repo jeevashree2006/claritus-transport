@@ -6,12 +6,14 @@ import { Check } from 'lucide-react';
 import { STAGES } from '../config/stages';
 import './StageStepper.css';
 
-export default function StageStepper({ currentStage }) {
+export default function StageStepper({ currentStage, status = 'open' }) {
   return (
     <nav className="stepper-wrap" aria-label="Requirement progress">
       <ol className="stepper">
         {STAGES.map((stage) => {
-          const state = stage.no < currentStage ? 'done' : stage.no === currentStage ? 'current' : 'todo';
+          // A cancelled requirement has no next step: the stage it stopped at is shown as not done.
+          const state =
+            stage.no < currentStage ? 'done' : stage.no === currentStage && status !== 'cancelled' ? 'current' : 'todo';
           return (
             <li
               key={stage.key}

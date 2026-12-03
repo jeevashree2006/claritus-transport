@@ -64,6 +64,11 @@ export function recordFailure(ip, username, now = Date.now()) {
   }
   if (failures.size > 10_000) {
     for (const [k, e] of failures) if (!(e.lockedUntil > now) && now - e.first > WINDOW_MS) failures.delete(k);
+    // Still too many (a flood of different usernames): drop the oldest, never the IP-wide counts.
+    for (const k of failures.keys()) {
+      if (failures.size <= 10_000) break;
+      if (k.startsWith('u:')) failures.delete(k);
+    }
   }
 }
 

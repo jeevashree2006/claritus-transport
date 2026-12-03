@@ -15,6 +15,9 @@ export async function login(req, res) {
     throw new AppError('Enter your username and password.', 400);
   }
 
+  // No real username is this long: refuse it without keeping it in the wrong-password memory.
+  if (username.length > 150 || password.length > 1000) throw new AppError('Username or password is wrong.', 401);
+
   const ip = req.ip || 'unknown';
   const key = username.trim().toLowerCase();
   const wait = lockedMinutes(ip, key);

@@ -100,7 +100,7 @@ export default function RequirementDetail({ requirementRef, nav }) {
         </div>
       </header>
 
-      <StageStepper currentStage={r.currentStage} />
+      <StageStepper currentStage={r.currentStage} status={r.status} />
 
       {saved && saved.stage === r.currentStage && <Alert tone="success">{saved.text}</Alert>}
 

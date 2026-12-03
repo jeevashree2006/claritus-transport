@@ -470,8 +470,12 @@ export async function createRequirement(input, userId) {
       throw new AppError('Destination must be different from the loading location.', 400, { errors: { toLocationId: 'Choose a different place' } });
     }
 
-    const [vt] = await conn.query('SELECT id FROM vehicle_types WHERE id = ? AND is_active = 1', [input.vehicleTypeId]);
+    const [vt] = await conn.query('SELECT id, name, capacity_tonnes FROM vehicle_types WHERE id = ? AND is_active = 1', [input.vehicleTypeId]);
     if (!vt[0]) throw new AppError('Choose a valid vehicle type.', 400);
+    if (Number(input.quantityTonnes) > Number(vt[0].capacity_tonnes)) {
+      const msg = `The ${vt[0].name} truck carries up to ${Number(vt[0].capacity_tonnes)} t. Choose a bigger vehicle or split the load.`;
+      throw new AppError(msg, 400, { errors: { quantityTonnes: msg } });
+    }
 
     // Always estimated from the map positions (a location added from the form is placed on the map first).
     for (const [l, field] of [[from, 'fromLocationId'], [to, 'toLocationId']]) {

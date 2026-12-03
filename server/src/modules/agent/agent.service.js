@@ -18,7 +18,7 @@ import { STAGE } from '../requirements/requirements.stages.js';
 import * as chat from './agent.chat.js';
 import { agentConfig, isLlmEnabled, isWhatsAppTestMode, llmLabel, llmShortLabel } from './agent.config.js';
 import { choicesOf } from './agent.messages.js';
-import { readDeliveryDocument, ruleQuote } from './agent.reader.js';
+import { isBackOut, readDeliveryDocument, ruleQuote } from './agent.reader.js';
 import { selectTransporters } from './agent.selection.js';
 import { WhatsAppError, downloadMedia, last10, sendMessage } from './whatsapp.client.js';
 
@@ -413,20 +413,20 @@ async function findContact(transporterId, { contextWaId = null, requirementId = 
     if (hit) return hit;
   }
   const read = ruleQuote(String(body));
+  // A rate is a real trip rate (not "reporting 0630" or "8 30"): at least the minimum quote.
+  const isRate = read.intent === 'quote' && read.amount >= agentConfig.minQuoteAmount;
   // A vehicle number ("TN 70 AB 4521") answers the truck-details question - unless the message also has a rate.
-  if (VEHICLE_NO_RE.test(String(body)) && !read.amount) {
+  if (VEHICLE_NO_RE.test(String(body)) && !isRate) {
     const trip = open.find((c) => c.purpose === 'trip_details' && ['vehicle', 'confirm', null, ''].includes(c.step ?? null));
     if (trip) return trip;
   }
   // A rate ("make it 48000") or a withdrawal ("sorry, can't do it") belongs to the rate conversation they were in
   // last (also one where they already quoted), not to another load still waiting for an answer.
-  if (read.intent === 'quote' || read.intent === 'decline') {
-    const quoteIds = open.filter((c) => c.purpose === 'quote').map((c) => c.id);
-    if (quoteIds.length) {
-      const [[latest]] = await pool.query(
-        'SELECT contact_id FROM agent_messages WHERE contact_id IN (?) ORDER BY id DESC LIMIT 1',
-        [quoteIds]
-      );
+  // A withdrawal ("truck breakdown, can't come") can be about a booked trip too: the conversation used last wins.
+  if (isRate || read.intent === 'decline' || isBackOut(body)) {
+    const ids = open.filter((c) => (isRate ? c.purpose === 'quote' : true)).map((c) => c.id);
+    if (ids.length) {
+      const [[latest]] = await pool.query('SELECT contact_id FROM agent_messages WHERE contact_id IN (?) ORDER BY id DESC LIMIT 1', [ids]);
       const hit = latest && open.find((c) => c.id === latest.contact_id);
       if (hit) return hit;
     }
@@ -532,7 +532,7 @@ export async function processIncoming(kind, args, attempt = 0) {
 /** Worker step: runs failed incoming messages again (each one at most INCOMING_TRIES times, within a day). */
 async function retryIncoming() {
   const [rows] = await pool.query(
-    `SELECT id, attempts, template_params, created_at FROM agent_messages
+    `SELECT id, contact_id, attempts, template_params, created_at FROM agent_messages
       WHERE direction = 'in' AND status = 'failed' AND next_attempt_at IS NOT NULL AND next_attempt_at <= NOW()
         AND created_at >= NOW() - INTERVAL 1 DAY
       ORDER BY id LIMIT 10`
@@ -570,11 +570,15 @@ async function retryIncoming() {
         );
         continue;
       }
-      // The failure came after a reply was already queued: running it again would send that reply twice.
-      const [[replied]] = await pool.query(
-        `SELECT id FROM agent_messages WHERE direction = 'out' AND RIGHT(phone, 10) = RIGHT(?, 10) AND created_at >= ? LIMIT 1`,
-        [String(saved.retry.args.from || ''), m.created_at]
-      );
+      // The failure came after this conversation's reply was already queued: running it again would send
+      // that reply twice. (Enquiries, reminders etc. the worker sent meanwhile don't count.)
+      const [[replied]] = m.contact_id
+        ? await pool.query(
+            `SELECT id FROM agent_messages WHERE direction = 'out' AND contact_id = ? AND created_at >= ?
+                AND kind NOT IN ('enquiry', 'reminder', 'trip_request', 'pod_request', 'language') LIMIT 1`,
+            [m.contact_id, m.created_at]
+          )
+        : [[null]];
       if (replied) {
         await pool.query(
           "UPDATE agent_messages SET next_attempt_at = NULL, last_error = 'Not retried: a reply had already been sent' WHERE id = ?",
@@ -1363,7 +1367,8 @@ async function tick() {
   let lockConn = null;
   try {
     lockConn = await pool.getConnection();
-    const [[got]] = await lockConn.query("SELECT GET_LOCK('claritas_agent_worker', 0) AS ok");
+    // Named per database: a test copy on the same MySQL server must not stop this one's worker.
+    const [[got]] = await lockConn.query("SELECT GET_LOCK(CONCAT('claritas_agent_worker:', DATABASE()), 0) AS ok");
     if (!got?.ok) {
       lockConn.release();
       lockConn = null;
@@ -1398,7 +1403,7 @@ async function tick() {
     } while (again);
   } finally {
     try {
-      await lockConn.query("SELECT RELEASE_LOCK('claritas_agent_worker')");
+      await lockConn.query("SELECT RELEASE_LOCK(CONCAT('claritas_agent_worker:', DATABASE()))");
     } catch {
       // the lock goes with the connection anyway
     }

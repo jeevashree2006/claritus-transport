@@ -39,7 +39,7 @@ function quantityOf(value) {
 }
 
 /** Same rules as the server, so most mistakes show before submitting. */
-function validate(v) {
+function validate(v, vehicleTypes = []) {
   const today = todayIso();
   const lastDay = isoInDays(365); // dates up to a year ahead
   const quantity = quantityOf(v.quantityTonnes);
@@ -63,6 +63,13 @@ function validate(v) {
   else if (!(quantity > 0)) e.quantityTonnes = 'Enter the quantity in tonnes (at least 0.01)';
   else if (quantity > 1000) e.quantityTonnes = 'Quantity can be at most 1,000 tonnes';
   if (!v.vehicleTypeId) e.vehicleTypeId = 'Choose a vehicle type';
+  else if (!e.quantityTonnes && quantity > 0) {
+    // The load must fit the truck (the server checks this too).
+    const vt = vehicleTypes.find((x) => String(x.id) === String(v.vehicleTypeId));
+    if (vt && quantity > Number(vt.capacityTonnes)) {
+      e.quantityTonnes = `The ${vt.name} truck carries up to ${vt.capacityTonnes} t. Choose a bigger vehicle or split the load.`;
+    }
+  }
   if (!v.loadingDate) e.loadingDate = 'Choose the loading date';
   else if (v.loadingDate < today) e.loadingDate = 'The loading date can’t be in the past';
   else if (v.loadingDate > lastDay) e.loadingDate = 'Choose a loading date within the next year';
@@ -163,7 +170,7 @@ export default function RequirementCreate({ nav }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    const nextErrors = validate(values);
+    const nextErrors = validate(values, lookups?.vehicleTypes);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) return focusFirstError(nextErrors);
 

@@ -25,7 +25,7 @@ import {
   wantsResend,
 } from './agent.answer.js';
 import { DEFAULT_LANG, LANGS, choicesOf, greetName, isoDate, money, plain, say } from './agent.messages.js';
-import { normaliseMobile, readQuote, readTripDetails, ruleQuote } from './agent.reader.js';
+import { isBackOut, normaliseMobile, readQuote, readTripDetails, ruleQuote } from './agent.reader.js';
 import * as svc from './agent.service.js';
 
 const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
@@ -221,8 +221,6 @@ async function answer(base, question, extra, { silent = false } = {}) {
   await send(pool, { ...base, key: 'answer', args: [res.answer], kind: 'answer' });
   await svc.addHistory(pool, r, r.current_stage, 'agent_question', `${t.name} asked: "${String(question).slice(0, 160)}". The AI answered: "${res.answer.slice(0, 200)}"`);
 }
-
-const VEHICLE_IN_TEXT = /\b(?!rs)[A-Z]{2}[ \t-]?\d{1,2}[ \t-]?[A-Z]{1,3}[ \t-]?\d{4}\b/i;
 
 // Short typed answers that mean the same as a button ("vandi irukku", "sari", "illa", "naane ottuven").
 const TYPED_YES = /^(yes|ya|yeah|yup|ok|okay|k|sari|seri|correct|confirm|done|ready|available|aama|aamam|irukku|iruku|vandi\s+irukku|vandi\s+iruku|vandi\s+ready|ஆமா|ஆமாம்|சரி|இருக்கு|வண்டி\s+இருக்கு)\b/i;
@@ -661,10 +659,10 @@ async function onTrip(base, body, tap, opts) {
   const atLoading = (hhmm) => `${isoDate(r.loading_date)} ${hhmm}:00`;
 
   if (id === 'call_me') return callMe(base, '', 'asked for a call');
+  // They said earlier they can't do this trip: the conversation stays closed (the admin decides what next).
+  if (c.status === 'declined') return;
   // "sorry, truck breakdown, can't come": typed (a tapped "No" on the summary means "change the details").
-  if (!tap && body && !VEHICLE_IN_TEXT.test(String(body)) && ruleQuote(String(body)).intent === 'decline') {
-    return backedOut(base, body, opts);
-  }
+  if (!tap && body && isBackOut(body)) return backedOut(base, body, opts);
   if (id === 'confirm_ok') {
     if (c.vehicle_no && c.driver_name && c.driver_mobile) {
       await pool.query("UPDATE agent_contacts SET status = 'replied', step = 'done' WHERE id = ?", [c.id]);
@@ -846,7 +844,7 @@ export async function handleNoContact({ transporterId, body, tap, requirementId 
   }
   if (!tap && (await handleRequest(base, body))) return r.id; // typed language change / call request
   // Booked, and now they can't come ("truck breakdown, can't come"): tell the admin.
-  if (!tap && body && r.current_stage === STAGE.TRIP_FOLLOWUP && !VEHICLE_IN_TEXT.test(String(body)) && ruleQuote(String(body)).intent === 'decline') {
+  if (!tap && body && r.current_stage === STAGE.TRIP_FOLLOWUP && isBackOut(body)) {
     await backedOut(base, body);
     return r.id;
   }
