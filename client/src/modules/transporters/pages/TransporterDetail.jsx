@@ -108,7 +108,10 @@ export default function TransporterDetail({ transporterRef, nav }) {
 
       <div className="tr-stats">
         <StatCard label="Trips" value={summary.trips} icon={Truck} />
-        <StatCard label="Total payable" value={formatMoney(summary.payable)} icon={IndianRupee} />
+        <StatCard label="Payable" value={formatMoney(summary.payable)} icon={IndianRupee} />
+        {summary.upcoming > 0 && (
+          <StatCard label="Upcoming" value={formatMoney(summary.upcoming)} icon={Truck} />
+        )}
         <StatCard label="Paid" value={formatMoney(summary.paid)} icon={Wallet} tone="success" />
         <StatCard
           label="Outstanding balance"

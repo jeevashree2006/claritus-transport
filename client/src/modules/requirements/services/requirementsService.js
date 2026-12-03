@@ -42,6 +42,12 @@ export const requirementsService = {
     return data.data.requirement;
   },
 
+  /** Cancels an open requirement. Returns { requirement, message } */
+  async cancel(ref, reason) {
+    const { data } = await api.post(`/requirements/${encodeURIComponent(ref)}/cancel`, { reason });
+    return { requirement: data.data.requirement, message: data.message };
+  },
+
   /* ---- Stage actions: each returns the updated requirement ---- */
 
   /** Stage 2: { transporterIds: [1, 3] } */

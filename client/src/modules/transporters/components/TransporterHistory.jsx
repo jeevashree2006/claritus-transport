@@ -52,7 +52,14 @@ const TRIP_COLUMNS = [
     key: 'balance',
     header: 'Balance',
     align: 'right',
-    render: (t) => <span className={t.balance > 0 ? 'tr-cell-strong' : undefined}>{formatMoney(t.balance)}</span>,
+    render: (t) =>
+      t.status !== 'cancelled' && t.delivered === false ? (
+        <span className="tr-muted" title="Owed once the POD is verified">
+          After delivery
+        </span>
+      ) : (
+        <span className={t.balance > 0 ? 'tr-cell-strong' : undefined}>{formatMoney(t.balance)}</span>
+      ),
   },
 ];
 

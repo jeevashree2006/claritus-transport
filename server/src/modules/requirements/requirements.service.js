@@ -91,6 +91,57 @@ async function runStage(ref, expectedStage, work) {
   return getRequirement(id);
 }
 
+/**
+ * Cancels an open requirement (wrong entry, order called off, no truck found...). Not once a payment
+ * is recorded. The WhatsApp agent stops: open conversations are closed and messages not sent yet are
+ * dropped. Nobody is messaged automatically - a booked transporter has to be told by phone.
+ * Returns { requirement, bookedTransporter } (name, or null when nothing was booked).
+ */
+export async function cancelRequirement(ref, { reason }, userId) {
+  const conn = await pool.getConnection();
+  let id;
+  let bookedTransporter = null;
+  try {
+    await conn.beginTransaction();
+    const where = refWhere(ref);
+    const [[req]] = await conn.query(
+      `SELECT r.id, r.current_stage, r.status FROM requirements r WHERE ${where.sql} FOR UPDATE`,
+      [where.param]
+    );
+    if (!req) throw new AppError('Requirement not found.', 404);
+    if (req.status === 'cancelled') throw new AppError('This requirement is already cancelled.', 409);
+    if (req.status !== 'open') throw new AppError('This requirement is already closed.', 409);
+    const [[paid]] = await conn.query('SELECT COUNT(*) AS n FROM requirement_payments WHERE requirement_id = ?', [req.id]);
+    if (Number(paid.n)) throw new AppError('A payment is already recorded for this requirement, so it can’t be cancelled.', 409);
+    id = req.id;
+
+    await conn.query("UPDATE requirements SET status = 'cancelled' WHERE id = ?", [req.id]);
+    await addHistory(conn, req.id, req.current_stage, 'cancelled', `Requirement cancelled: ${reason}`, userId);
+    // Stop the WhatsApp agent for this requirement.
+    await conn.query(
+      "UPDATE agent_contacts SET status = 'closed', step = 'done' WHERE requirement_id = ? AND status IN ('waiting', 'replied')",
+      [req.id]
+    );
+    await conn.query(
+      `UPDATE agent_messages SET status = 'failed', last_error = 'Not sent: the requirement was cancelled', next_attempt_at = NULL, status_at = NOW()
+        WHERE requirement_id = ? AND direction = 'out' AND status = 'queued'`,
+      [req.id]
+    );
+    const [[booked]] = await conn.query(
+      `SELECT t.name FROM requirement_bookings b JOIN transporters t ON t.id = b.transporter_id WHERE b.requirement_id = ?`,
+      [req.id]
+    );
+    bookedTransporter = booked?.name || null;
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
+  return { requirement: await getRequirement(id), bookedTransporter };
+}
+
 /* ---------------------------------------------------------------- shapes */
 
 const LIST_COLUMNS = `

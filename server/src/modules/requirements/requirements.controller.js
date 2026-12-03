@@ -183,6 +183,23 @@ export async function sendEnquiry(req, res) {
   return respond(res, requirement, `Enquiry sent to ${ids.length} transporter${ids.length > 1 ? 's' : ''}.`);
 }
 
+// Cancel (any stage before a payment)
+export async function cancel(req, res) {
+  const reason = text(req.body?.reason);
+  const errors = {};
+  if (!reason) errors.reason = 'Say why it is cancelled';
+  else if (reason.length > NOTE_MAX) errors.reason = `Keep it under ${NOTE_MAX} characters`;
+  check(errors);
+  const { requirement, bookedTransporter } = await service.cancelRequirement(req.params.ref, { reason }, req.user.id);
+  return respond(
+    res,
+    requirement,
+    bookedTransporter
+      ? `Requirement cancelled. Call ${bookedTransporter} to tell them – no WhatsApp message was sent.`
+      : 'Requirement cancelled.'
+  );
+}
+
 // Stage 3
 export async function recordQuotations(req, res) {
   const raw = Array.isArray(req.body?.quotes) ? req.body.quotes : [];

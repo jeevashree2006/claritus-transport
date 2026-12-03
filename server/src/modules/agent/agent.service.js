@@ -204,7 +204,7 @@ export async function startEnquiry(ref, { userId = null } = {}) {
 
 /* ------------------------------------------------------------------ 2. sending (queue + retries) */
 
-async function hasOpenWindow(transporterId) {
+export async function hasOpenWindow(transporterId) {
   if (!transporterId) return false;
   const [rows] = await pool.query(
     `SELECT 1 FROM agent_messages WHERE transporter_id = ? AND direction = 'in'
@@ -532,7 +532,7 @@ export async function processIncoming(kind, args, attempt = 0) {
 /** Worker step: runs failed incoming messages again (each one at most INCOMING_TRIES times, within a day). */
 async function retryIncoming() {
   const [rows] = await pool.query(
-    `SELECT id, attempts, template_params FROM agent_messages
+    `SELECT id, attempts, template_params, created_at FROM agent_messages
       WHERE direction = 'in' AND status = 'failed' AND next_attempt_at IS NOT NULL AND next_attempt_at <= NOW()
         AND created_at >= NOW() - INTERVAL 1 DAY
       ORDER BY id LIMIT 10`
@@ -566,6 +566,18 @@ async function retryIncoming() {
       if (newer) {
         await pool.query(
           "UPDATE agent_messages SET next_attempt_at = NULL, last_error = 'Not retried: newer messages from this transporter were handled' WHERE id = ?",
+          [m.id]
+        );
+        continue;
+      }
+      // The failure came after a reply was already queued: running it again would send that reply twice.
+      const [[replied]] = await pool.query(
+        `SELECT id FROM agent_messages WHERE direction = 'out' AND RIGHT(phone, 10) = RIGHT(?, 10) AND created_at >= ? LIMIT 1`,
+        [String(saved.retry.args.from || ''), m.created_at]
+      );
+      if (replied) {
+        await pool.query(
+          "UPDATE agent_messages SET next_attempt_at = NULL, last_error = 'Not retried: a reply had already been sent' WHERE id = ?",
           [m.id]
         );
         continue;
@@ -648,10 +660,12 @@ async function sendDueReminders() {
   );
   for (const c of due) {
     const r = await loadRequirement(pool, c.requirement_id);
-    const name = await remind(c, r);
-    await addHistory(pool, r, r.current_stage, 'agent_reminder', `No reply from ${name}; reminder ${c.reminders_sent + 1} sent on WhatsApp`);
+    const { name, sent } = await remind(c, r);
+    if (sent) await addHistory(pool, r, r.current_stage, 'agent_reminder', `No reply from ${name}; reminder ${c.reminders_sent + 1} sent on WhatsApp`);
   }
 }
+
+const REMIND_NOW_GAP_MINUTES = 10; // "Send reminder now" skips anyone asked less than this long ago
 
 /** "Send reminder now" button: every transporter on this requirement who hasn't answered. */
 export async function remindNow(ref) {
@@ -665,9 +679,17 @@ export async function remindNow(ref) {
   if (r.status !== 'open' || (purpose === 'quote' && r.current_stage !== STAGE.QUOTATIONS) || !waiting.length) {
     throw new AppError('There is nobody waiting for a reminder on this requirement.', 409);
   }
+  const cutoff = Date.now() - REMIND_NOW_GAP_MINUTES * 60_000;
+  const due = waiting.filter((c) => !c.last_asked_at || new Date(c.last_asked_at).getTime() <= cutoff);
+  if (!due.length) {
+    throw new AppError(`A message went to them less than ${REMIND_NOW_GAP_MINUTES} minutes ago. Give them a little time to answer.`, 409);
+  }
   const names = [];
-  for (const c of waiting) names.push(await remind(c, r));
-  await addHistory(pool, r, r.current_stage, 'agent_reminder', `Reminder sent on WhatsApp to ${names.join(', ')}`);
+  for (const c of due) {
+    const { name, sent } = await remind(c, r);
+    if (sent) names.push(name);
+  }
+  if (names.length) await addHistory(pool, r, r.current_stage, 'agent_reminder', `Reminder sent on WhatsApp to ${names.join(', ')}`);
   return getAgentView(r.id);
 }
 
@@ -719,6 +741,17 @@ async function autoSaveQuotations() {
     } catch (error) {
       if (error instanceof AppError && error.statusCode === 409) continue; // already saved by hand
       throw error;
+    }
+    // Someone withdrew while this was saving (their "no truck" came in between): take their quote back off.
+    const savedIds = clear.map((c) => c.transporter_id);
+    const [withdrawn] = await pool.query(
+      `SELECT c.transporter_id AS id, t.name FROM agent_contacts c JOIN transporters t ON t.id = c.transporter_id
+        WHERE c.requirement_id = ? AND c.purpose = 'quote' AND c.status = 'declined' AND c.transporter_id IN (?)`,
+      [row.id, savedIds]
+    );
+    if (withdrawn.length) {
+      const r = await loadRequirement(pool, row.id);
+      for (const t of withdrawn) await chat.withdrawSavedQuote(r, t);
     }
     const waiting = contacts.filter((c) => !hasAnswered(c)).map((c) => c.name);
     const why = everyoneAnswered ? 'every transporter answered' : `${agentConfig.quoteWindowMinutes} minutes passed`;
@@ -1326,6 +1359,23 @@ async function tick() {
     return;
   }
   running = true;
+  // Only one server's worker runs at a time (two servers on one database would send everything twice).
+  let lockConn = null;
+  try {
+    lockConn = await pool.getConnection();
+    const [[got]] = await lockConn.query("SELECT GET_LOCK('claritas_agent_worker', 0) AS ok");
+    if (!got?.ok) {
+      lockConn.release();
+      lockConn = null;
+      running = false;
+      return;
+    }
+  } catch (error) {
+    console.error(`[agent] worker lock failed: ${error.message}`);
+    lockConn?.release();
+    running = false;
+    return;
+  }
   try {
     do {
       again = false;
@@ -1347,6 +1397,12 @@ async function tick() {
       }
     } while (again);
   } finally {
+    try {
+      await lockConn.query("SELECT RELEASE_LOCK('claritas_agent_worker')");
+    } catch {
+      // the lock goes with the connection anyway
+    }
+    lockConn.release();
     running = false;
   }
 }

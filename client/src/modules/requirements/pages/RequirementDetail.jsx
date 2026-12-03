@@ -7,6 +7,7 @@ import { ArrowLeft, CheckCheck, ClipboardList, History, ListChecks } from 'lucid
 import { Alert, Button, Card, Loader } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import AgentPanel from '../../agent/AgentPanel';
+import CancelRequirement from '../components/CancelRequirement';
 import DetailGrid from '../components/DetailGrid';
 import DoneSoFar from '../components/DoneSoFar';
 import HistoryList from '../components/HistoryList';
@@ -87,7 +88,16 @@ export default function RequirementDetail({ requirementRef, nav }) {
             Created {formatDateTime(r.createdAt)} by {r.createdBy}
           </p>
         </div>
-        <StageBadge requirement={r} />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <StageBadge requirement={r} />
+          <CancelRequirement
+            requirement={r}
+            onCancelled={(updated, message) => {
+              setRequirement(updated);
+              setSaved({ text: message, stage: updated.currentStage });
+            }}
+          />
+        </div>
       </header>
 
       <StageStepper currentStage={r.currentStage} />

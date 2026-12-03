@@ -78,6 +78,7 @@ const MONEY_SQL = `
          COUNT(*)                                  AS trips,
          SUM(r.status = 'open')                    AS openTrips,
          SUM(a.approved_rate)                      AS agreed,
+         SUM(IF(d.requirement_id IS NULL, 0, a.approved_rate)) AS earned,
          SUM(COALESCE(d.damage_amount, 0))         AS deductions,
          SUM(COALESCE(p.paid, 0))                  AS paid
     FROM requirement_bookings b
@@ -91,7 +92,10 @@ function moneySummary(row) {
   const agreed = round2(row?.agreed);
   const deductions = round2(row?.deductions);
   const paid = round2(row?.paid);
-  const payable = round2(agreed - deductions);
+  const earned = round2(row?.earned);
+  // Owed now = delivered trips (POD verified) less damage and payments. Trips still on the way are
+  // agreed but not owed yet: shown apart as "upcoming".
+  const payable = round2(earned - deductions);
   return {
     trips: Number(row?.trips || 0),
     openTrips: Number(row?.openTrips || 0),
@@ -100,6 +104,7 @@ function moneySummary(row) {
     payable,
     paid,
     balance: round2(payable - paid),
+    upcoming: round2(agreed - earned),
   };
 }
 
@@ -168,6 +173,28 @@ function rethrowDuplicate(error) {
  * WhatsApp replies are matched to a transporter by number, so two active transporters
  * must never share one (replies could be saved under the wrong transporter).
  */
+/**
+ * Runs fn while holding a database lock for this WhatsApp number, so two saves at the same moment
+ * can't both pass assertWhatsAppFree and store the same number twice.
+ */
+async function withWhatsAppLock(whatsapp, fn) {
+  const digits = String(whatsapp || '').replace(/\D/g, '').slice(-10);
+  if (!digits) return fn();
+  const lockName = `claritas_transporter_wa_${digits}`;
+  const conn = await pool.getConnection();
+  try {
+    const [[got]] = await conn.query('SELECT GET_LOCK(?, 10) AS ok', [lockName]);
+    if (!got?.ok) throw new AppError('Someone else is saving a transporter with this WhatsApp number. Try again.', 409);
+    try {
+      return await fn();
+    } finally {
+      await conn.query('SELECT RELEASE_LOCK(?)', [lockName]).catch(() => {});
+    }
+  } finally {
+    conn.release();
+  }
+}
+
 async function assertWhatsAppFree(db, whatsapp, exceptId = null) {
   const digits = String(whatsapp || '').replace(/\D/g, '').slice(-10);
   if (!digits) return;
@@ -379,7 +406,9 @@ export async function getTransporter(ref) {
       deduction,
       deductionNote: t.deductionNote,
       paid,
-      balance: t.status === 'cancelled' ? 0 : round2(agreed - deduction - paid),
+      delivered: Boolean(t.podNumber),
+      // owed only once delivered (POD verified); before that the agreed rate is upcoming
+      balance: t.status === 'cancelled' || !t.podNumber ? 0 : round2(agreed - deduction - paid),
     };
   });
 
@@ -466,6 +495,10 @@ export async function getTransporter(ref) {
  * @param input  { name, contactPerson, mobile, whatsapp, city, address, regularRoutes, bank: {...} | null }
  */
 export async function createTransporter(input, userId, req = null) {
+  return withWhatsAppLock(input.whatsapp, () => createTransporterLocked(input, userId, req));
+}
+
+async function createTransporterLocked(input, userId, req) {
   await assertWhatsAppFree(pool, input.whatsapp);
   try {
     const [result] = await pool.query(
@@ -513,6 +546,10 @@ export async function createTransporter(input, userId, req = null) {
  * Returns { transporter, bankChangeRequested }.
  */
 export async function updateTransporter(ref, input, userId, req = null) {
+  return withWhatsAppLock(input.whatsapp, () => updateTransporterLocked(ref, input, userId, req));
+}
+
+async function updateTransporterLocked(ref, input, userId, req) {
   const id = parseRef(ref);
   if (!id) throw new AppError('Transporter not found.', 404);
 
@@ -575,8 +612,10 @@ export async function setActive(ref, isActive, req = null) {
   const id = parseRef(ref);
   if (!id) throw new AppError('Transporter not found.', 404);
   const [[before]] = await pool.query('SELECT name, is_active, whatsapp FROM transporters WHERE id = ?', [id]);
-  if (isActive && before && !before.is_active) await assertWhatsAppFree(pool, before.whatsapp, id);
-  const [result] = await pool.query('UPDATE transporters SET is_active = ? WHERE id = ?', [isActive ? 1 : 0, id]);
+  const [result] = await withWhatsAppLock(isActive ? before?.whatsapp : null, async () => {
+    if (isActive && before && !before.is_active) await assertWhatsAppFree(pool, before.whatsapp, id);
+    return pool.query('UPDATE transporters SET is_active = ? WHERE id = ?', [isActive ? 1 : 0, id]);
+  });
   if (result.affectedRows === 0) throw new AppError('Transporter not found.', 404);
   if (before && Boolean(before.is_active) !== Boolean(isActive)) {
     await auditTransporter(req, null, id, before.name, isActive ? 'activated' : 'deactivated',
@@ -589,7 +628,7 @@ export async function setActive(ref, isActive, req = null) {
 /* ---------------------------------------------------------------- bank approval */
 
 /** Approves the pending bank details. The person who entered them cannot approve (FR-CM-005). */
-export async function approveBank(ref, userId, req = null) {
+export async function approveBank(ref, userId, req = null, { seenRequestedAt = null } = {}) {
   const id = parseRef(ref);
   if (!id) throw new AppError('Transporter not found.', 404);
   await inTransaction(async (conn) => {
@@ -597,6 +636,10 @@ export async function approveBank(ref, userId, req = null) {
     if (row.bank_status !== 'pending') throw new AppError('There are no bank details waiting for approval.', 409);
     if (row.bank_requested_by === userId) {
       throw new AppError('You entered these bank details, so someone else has to approve them.', 403);
+    }
+    // The details on the reviewer's screen must be the ones waiting now (they may have been changed meanwhile).
+    if (seenRequestedAt && new Date(seenRequestedAt).getTime() !== new Date(row.bank_requested_at).getTime()) {
+      throw new AppError('These bank details were changed while you were looking. Check the new details and try again.', 409);
     }
     await conn.query(
       `UPDATE transporters
@@ -615,7 +658,7 @@ export async function approveBank(ref, userId, req = null) {
 }
 
 /** Rejects the pending bank details with a reason. The live details (if any) stay in use. */
-export async function rejectBank(ref, note, userId, req = null) {
+export async function rejectBank(ref, note, userId, req = null, { seenRequestedAt = null } = {}) {
   const id = parseRef(ref);
   if (!id) throw new AppError('Transporter not found.', 404);
   await inTransaction(async (conn) => {
@@ -623,6 +666,10 @@ export async function rejectBank(ref, note, userId, req = null) {
     if (row.bank_status !== 'pending') throw new AppError('There are no bank details waiting for approval.', 409);
     if (row.bank_requested_by === userId) {
       throw new AppError('You entered these bank details, so someone else has to review them.', 403);
+    }
+    // The details on the reviewer's screen must be the ones waiting now (they may have been changed meanwhile).
+    if (seenRequestedAt && new Date(seenRequestedAt).getTime() !== new Date(row.bank_requested_at).getTime()) {
+      throw new AppError('These bank details were changed while you were looking. Check the new details and try again.', 409);
     }
     await conn.query(
       `UPDATE transporters
