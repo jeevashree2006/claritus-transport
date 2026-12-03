@@ -313,7 +313,13 @@ function QuotesStep({ requirement, view, vetting, busy, onRemind, onApprove }) {
                     “{q.replyText}”{q.summary && <span className="agent-quote__summary"> · {q.summary}</span>}
                   </blockquote>
                 )}
-                {q.state === 'check' && (
+                {q.state === 'check' && q.step === 'confirm_high' && (
+                  <p className="agent-quote__check">
+                    {formatMoney(q.amount)} is far above the usual rate for this route, so it isn’t ranked. The agent asked{' '}
+                    {q.name} on WhatsApp to confirm it. You can also confirm it with them and approve with the right rate.
+                  </p>
+                )}
+                {q.state === 'check' && q.step !== 'confirm_high' && (
                   <p className="agent-quote__check">
                     {formatMoney(q.amount)} is too low for a full trip, so it isn’t ranked. The agent asked {q.name} on WhatsApp to
                     confirm the full amount (did they mean {formatMoney(q.amount * 1000)}?). You can also confirm it with them

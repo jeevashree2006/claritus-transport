@@ -455,7 +455,8 @@ export async function remindNow(ref) {
 
 /* ------------------------------------------------------------------ 4b. saving the quotations */
 
-const isClearQuote = (c) => c.quote_amount !== null && Number(c.quote_amount) >= agentConfig.minQuoteAmount;
+// A rate waiting for the transporter to confirm it (far too high) is not clear yet either.
+const isClearQuote = (c) => c.quote_amount !== null && Number(c.quote_amount) >= agentConfig.minQuoteAmount && c.step !== 'confirm_high';
 const hasAnswered = (c) => isClearQuote(c) || c.status === 'declined';
 
 /**
@@ -476,7 +477,7 @@ async function autoSaveQuotations() {
   );
   for (const row of due) {
     const [contacts] = await pool.query(
-      `SELECT c.transporter_id, c.status, c.quote_amount, t.name FROM agent_contacts c
+      `SELECT c.transporter_id, c.status, c.quote_amount, c.step, t.name FROM agent_contacts c
          JOIN transporters t ON t.id = c.transporter_id WHERE c.requirement_id = ? AND c.purpose = 'quote'`,
       [row.id]
     );
@@ -1173,7 +1174,7 @@ export async function getAgentView(ref) {
       vehicleAvailable: c.vehicle_available === null ? null : Boolean(c.vehicle_available),
       state:
         c.quote_amount !== null
-          ? Number(c.quote_amount) < agentConfig.minQuoteAmount
+          ? Number(c.quote_amount) < agentConfig.minQuoteAmount || c.step === 'confirm_high'
             ? 'check' // amount too low to be a full-trip rate: the admin should confirm it
             : 'quoted'
           : c.status === 'declined'

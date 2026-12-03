@@ -59,6 +59,11 @@ export const agentConfig = {
   // and the transporter is asked to confirm the full amount.
   minQuoteAmount: int('AGENT_MIN_QUOTE_AMOUNT', 1000),
 
+  // A quote above the "too high" limit is flagged too: the transporter is asked to confirm it.
+  // Limit = highest past approved rate on the route x highQuoteFactor; with no history, distance x maxRatePerKm.
+  highQuoteFactor: Number(process.env.AGENT_HIGH_QUOTE_FACTOR) || 2,
+  maxRatePerKm: int('AGENT_MAX_RATE_PER_KM', 250),
+
   // Quotations are saved automatically (requirement moves to Rate approval) as soon as every
   // transporter has answered, or this many minutes after the enquiry - whichever comes first.
   quoteWindowMinutes: int('AGENT_QUOTE_WINDOW_MINUTES', 5),
