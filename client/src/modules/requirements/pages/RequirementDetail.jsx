@@ -3,8 +3,9 @@
  * Stage forms (Enquiry, Quotations, ...) are added here step by step.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CheckCheck, ClipboardList, History, ListChecks } from 'lucide-react';
-import { Alert, Button, Card, Loader } from '../../../components/ui-kit';
+import { useSearchParams } from 'react-router-dom';
+import { ArrowLeft, CheckCheck, ClipboardList, FileText, History, LayoutList, ListChecks } from 'lucide-react';
+import { Alert, Button, Card, EmptyState, Loader } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import AgentPanel from '../../agent/AgentPanel';
 import CancelRequirement from '../components/CancelRequirement';
@@ -12,6 +13,7 @@ import DetailGrid from '../components/DetailGrid';
 import DoneSoFar from '../components/DoneSoFar';
 import HistoryList from '../components/HistoryList';
 import RoutePlate from '../components/RoutePlate';
+import SalesOrderCard from '../components/SalesOrderCard';
 import StageBadge from '../components/StageBadge';
 import StageStepper from '../components/StageStepper';
 import StageAction from '../components/stages/StageAction';
@@ -19,7 +21,21 @@ import { getStage } from '../config/stages';
 import { requirementsService } from '../services/requirementsService';
 import { formatDate, formatDateTime, formatTonnes } from '../utils/format';
 
+const TABS = [
+  { key: 'overview', label: 'Overview', icon: LayoutList },
+  { key: 'sales-order', label: 'Sales order', icon: FileText },
+];
+
 export default function RequirementDetail({ requirementRef, nav }) {
+  // The open tab lives in the URL (?id=REQ-0049&tab=sales-order), so a refresh or shared link keeps it.
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'sales-order' ? 'sales-order' : 'overview';
+  const openTab = (key) => {
+    const next = new URLSearchParams(params);
+    if (key === 'overview') next.delete('tab');
+    else next.set('tab', key);
+    setParams(next, { replace: true });
+  };
   const [requirement, setRequirement] = useState(null);
   const [error, setError] = useState('');
   // { text, stage }: shown only while the requirement is still at the stage it was saved at.
@@ -102,8 +118,42 @@ export default function RequirementDetail({ requirementRef, nav }) {
 
       <StageStepper currentStage={r.currentStage} status={r.status} />
 
+      <nav className="req-tabs" role="tablist" aria-label="Requirement views">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`req-tab${active ? ' req-tab--active' : ''}`}
+              onClick={() => openTab(t.key)}
+            >
+              <Icon size={16} aria-hidden="true" />
+              {t.label}
+              {t.key === 'sales-order' && r.booking && <span className="req-tab__dot" aria-label="ready" />}
+            </button>
+          );
+        })}
+      </nav>
+
       {saved && saved.stage === r.currentStage && <Alert tone="success">{saved.text}</Alert>}
 
+      {tab === 'sales-order' ? (
+        r.booking ? (
+          <SalesOrderCard requirement={r} />
+        ) : (
+          <Card>
+            <EmptyState
+              icon={FileText}
+              title="No sales order yet"
+              description="The sales order is created as soon as a vehicle is booked (Step 5: Booking)."
+            />
+          </Card>
+        )
+      ) : (
       <div className="req-two-col">
         <div className="req-stack">
           <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
@@ -148,6 +198,7 @@ export default function RequirementDetail({ requirementRef, nav }) {
           </Card>
         </div>
       </div>
+      )}
     </div>
   );
 }
