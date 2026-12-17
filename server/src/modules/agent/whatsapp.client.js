@@ -3,6 +3,7 @@
  * In test mode (no keys in server/.env) nothing is sent: the message is printed in the
  * server console and a fake message id is returned, so the rest of the flow still works.
  */
+import { logger } from '../../utils/logger.js';
 import crypto from 'node:crypto';
 import { agentConfig, isWhatsAppTestMode } from './agent.config.js';
 
@@ -120,7 +121,7 @@ export async function sendMessage({ to, body, kind, templateKind = kind, templat
 
   if (isWhatsAppTestMode()) {
     const choices = (interactive?.buttons || interactive?.list?.rows || []).map((b) => `[${b.title}]`).join(' ');
-    console.log(`[agent:whatsapp:test] to ${number} (${kind}, ${lang})\n  ${body.replace(/\n/g, '\n  ')}${choices ? `\n  ${choices}` : ''}`);
+    logger.info(`[agent:whatsapp:test] to ${number} (${kind}, ${lang})\n  ${body.replace(/\n/g, '\n  ')}${choices ? `\n  ${choices}` : ''}`);
     return { id: `test-${crypto.randomUUID()}`, testMode: true, usedTemplate: false };
   }
 
@@ -158,7 +159,7 @@ export async function sendMessage({ to, body, kind, templateKind = kind, templat
     // transporter wrote to the business number in the last 24 hours (the app may not know that while
     // the webhook isn't connected); otherwise Meta reports the failure later on the webhook.
     if (!(error instanceof WhatsAppError) || error.code !== TEMPLATE_MISSING) throw error;
-    console.warn(`[agent:whatsapp] Template "${template}" (${templateLanguage}) is not available yet; sending ${kind} as a chat message.`);
+    logger.warn(`[agent:whatsapp] Template "${template}" (${templateLanguage}) is not available yet; sending ${kind} as a chat message.`);
     const id = await sendChat();
     // Meta accepts the message even when it can't be delivered; only the webhook says whether it arrived.
     return { id, testMode: false, usedTemplate: false, unconfirmed: true };

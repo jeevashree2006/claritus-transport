@@ -2,6 +2,8 @@
  * 404 handler for unknown routes + the central error handler.
  * Register both LAST in app.js.
  */
+import * as Sentry from '@sentry/node';
+import { logger } from '../utils/logger.js';
 import { isProduction } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { sendError } from '../utils/response.js';
@@ -22,7 +24,8 @@ export function errorHandler(err, _req, res, _next) {
   }
 
   // Unexpected error: log the details, but never leak them to the client in production.
-  console.error('[error]', err);
+  logger.error('[error]', err);
+  if (process.env.SENTRY_DSN) Sentry.captureException(err);
   return sendError(res, {
     status: 500,
     message: isProduction ? 'Something went wrong. Try again.' : err.message || 'Something went wrong.',

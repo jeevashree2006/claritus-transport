@@ -13,6 +13,7 @@
  *
  * There is intentionally no update or delete here; the table's triggers refuse both.
  */
+import { logger } from '../../utils/logger.js';
 import { pool } from '../../config/db.js';
 import { STAGES } from '../requirements/requirements.stages.js';
 
@@ -92,7 +93,7 @@ export async function recordAudit({
       ]
     );
   } catch (error) {
-    console.error('[audit] Could not write audit entry:', error.message);
+    logger.error('[audit] Could not write audit entry:', error.message);
   }
 }
 

@@ -8,6 +8,7 @@
  * identifying User-Agent, so requests are spaced out and results are kept in memory for the day.
  * Throws AppError 503 when the map service can't be reached.
  */
+import { logger } from './logger.js';
 import { AppError } from './AppError.js';
 
 const URL_BASE = process.env.GEOCODE_URL || 'https://nominatim.openstreetmap.org/search';
@@ -48,7 +49,7 @@ export async function geocodePlace(name) {
       return res.json();
     });
   } catch (error) {
-    console.warn(`[geocode] "${name}": ${error.message}`);
+    logger.warn(`[geocode] "${name}": ${error.message}`);
     throw new AppError('The map service could not be reached to find this location. Try again in a moment.', 503);
   }
 

@@ -11,6 +11,7 @@
  * The conversation itself (language, buttons, one question at a time, questions to the manager) is in
  * agent.chat.js; every text the agent sends, in Tamil and English, is in agent.messages.js.
  */
+import { logger } from '../../utils/logger.js';
 import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import * as requirements from '../requirements/requirements.service.js';
@@ -166,7 +167,7 @@ export async function startEnquiry(ref, { userId = null } = {}) {
       conn.release();
     }
   } catch (error) {
-    if (!(error instanceof AppError) || error.statusCode >= 500) console.error(`[agent] Enquiry for ${r.requirement_no} failed:`, error);
+    if (!(error instanceof AppError) || error.statusCode >= 500) logger.error(`[agent] Enquiry for ${r.requirement_no} failed:`, error);
     await setRun(pool, r.id, 'failed', { note: String(error.message).slice(0, 300) }).catch(() => {});
     throw error;
   } finally {
@@ -227,7 +228,7 @@ async function sendOne(m) {
         ? ['failed', attempts, String(error.message).slice(0, 300), m.id]
         : ['queued', attempts, String(error.message).slice(0, 300), Math.round(wait * 60), m.id]
     );
-    console.warn(`[agent] Message ${m.id} ${giveUp ? 'failed' : 'will be retried'}: ${error.message}`);
+    logger.warn(`[agent] Message ${m.id} ${giveUp ? 'failed' : 'will be retried'}: ${error.message}`);
     return giveUp; // a message waiting for a retry holds back the later ones to the same number (order matters)
   }
 }
@@ -801,7 +802,7 @@ async function checkDocuments() {
             : `checked ${d.file_name}: some details could not be confirmed. Waiting for the admin.`
       );
     } catch (error) {
-      console.warn(`[agent] Document ${d.id} check failed: ${error.message}`);
+      logger.warn(`[agent] Document ${d.id} check failed: ${error.message}`);
       await pool.query("UPDATE agent_documents SET ai_status = 'failed', ai_error = ?, ai_checked_at = NOW() WHERE id = ?", [
         String(error.message).slice(0, 300),
         d.id,
@@ -1054,7 +1055,7 @@ async function tick() {
   if (!checkingDocuments) {
     checkingDocuments = true;
     checkDocuments()
-      .catch((error) => console.error(`[agent] checkDocuments failed: ${error.message}`))
+      .catch((error) => logger.error(`[agent] checkDocuments failed: ${error.message}`))
       .finally(() => {
         checkingDocuments = false;
       });
@@ -1079,7 +1080,7 @@ async function tick() {
         try {
           await step();
         } catch (error) {
-          console.error(`[agent] ${step.name} failed: ${error.message}`);
+          logger.error(`[agent] ${step.name} failed: ${error.message}`);
         }
       }
     } while (again);
@@ -1098,7 +1099,7 @@ export function startWorker() {
   timer = setInterval(tick, agentConfig.workerIntervalSeconds * 1000);
   timer.unref(); // never keeps the process alive on shutdown
   setTimeout(tick, 1500).unref();
-  console.log(
+  logger.info(
     `[agent] AI agent running: WhatsApp ${isWhatsAppTestMode() ? 'TEST MODE (messages only logged)' : 'live'}, ` +
       `replies read by ${isLlmEnabled() ? llmLabel() : 'built-in rules (no OPENROUTER_API_KEY or ANTHROPIC_API_KEY)'}.`
   );

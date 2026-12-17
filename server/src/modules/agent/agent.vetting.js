@@ -21,6 +21,7 @@
  * Status per transporter (plain rules, not a score):
  *   new     no trips with us yet          check   one or more warnings          proven  trips, no warnings
  */
+import { logger } from '../../utils/logger.js';
 import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import { lateShiftMinutes } from '../../utils/period.js';
@@ -379,7 +380,7 @@ function requestSummary(key, r, candidates) {
   )
     .then((out) => summaries.set(key, { text: String(out.summary || '').slice(0, 600), at: Date.now() }))
     .catch((error) => {
-      console.warn(`[agent:vetting] AI summary failed: ${error.message}`);
+      logger.warn(`[agent:vetting] AI summary failed: ${error.message}`);
       summaries.set(key, { failed: true, at: Date.now() });
     });
   if (summaries.size > 200) summaries.delete(summaries.keys().next().value);
@@ -398,7 +399,7 @@ export async function flaggedForApproval(ref, transporterId) {
     const c = v.candidates.find((x) => x.transporterId === transporterId);
     return c?.status === 'check' ? c : null;
   } catch (error) {
-    console.warn(`[agent:vetting] Check before approval failed for ${ref}: ${error.message}`);
+    logger.warn(`[agent:vetting] Check before approval failed for ${ref}: ${error.message}`);
     return null;
   }
 }

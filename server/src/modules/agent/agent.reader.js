@@ -7,6 +7,7 @@
  * "same as last time", several messages, ...). Without a key - or if the call fails - simple
  * built-in rules are used, so the flow never stops because of the LLM.
  */
+import { logger } from '../../utils/logger.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { agentConfig, isLlmEnabled, llmProvider } from './agent.config.js';
 
@@ -176,7 +177,7 @@ export async function readQuote(text, ctx) {
       source: 'llm',
     };
   } catch (error) {
-    console.warn(`[agent:llm] Falling back to rules for a quote: ${error.message}`);
+    logger.warn(`[agent:llm] Falling back to rules for a quote: ${error.message}`);
     return ruleQuote(text);
   }
 }
@@ -278,7 +279,7 @@ export async function readTripDetails(text, ctx) {
       source: 'llm',
     };
   } catch (error) {
-    console.warn(`[agent:llm] Falling back to rules for trip details: ${error.message}`);
+    logger.warn(`[agent:llm] Falling back to rules for trip details: ${error.message}`);
     return ruleTripDetails(text);
   }
 }
@@ -469,7 +470,7 @@ export async function answerQuestion(message, facts) {
     const answer = isQuestion ? String(out.answer || '').trim().slice(0, 600) : '';
     return { isQuestion, canAnswer: answer.length > 0, answer, source: 'llm' };
   } catch (error) {
-    console.warn(`[agent:llm] Falling back to rules for a question: ${error.message}`);
+    logger.warn(`[agent:llm] Falling back to rules for a question: ${error.message}`);
     return byRules();
   }
 }

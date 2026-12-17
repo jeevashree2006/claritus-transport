@@ -1,16 +1,21 @@
 /**
  * Entry point: checks the database connection, then starts listening.
  */
+import * as Sentry from '@sentry/node';
+import { logger } from './utils/logger.js';
 import app from './app.js';
 import { env } from './config/env.js';
 import { pool, testConnection } from './config/db.js';
 
+// Error tracking is optional: set SENTRY_DSN in server/.env to turn it on.
+if (process.env.SENTRY_DSN) Sentry.init({ dsn: process.env.SENTRY_DSN, environment: process.env.NODE_ENV || 'development' });
+
 async function start() {
   try {
     await testConnection();
-    console.log(`[db] Connected to MySQL at ${env.db.host}:${env.db.port}/${env.db.name}`);
+    logger.info(`[db] Connected to MySQL at ${env.db.host}:${env.db.port}/${env.db.name}`);
   } catch (error) {
-    console.error(
+    logger.error(
       `\n[db] Could not connect to MySQL at ${env.db.host}:${env.db.port}/${env.db.name}\n` +
         `     ${error.code || ''} ${error.message}\n` +
         '     Check DB_HOST, DB_PORT, DB_USER, DB_PASSWORD and DB_NAME in server/.env,\n' +
@@ -20,7 +25,7 @@ async function start() {
   }
 
   const server = app.listen(env.port, () => {
-    console.log(`[api] Claritas Transport API listening on http://localhost:${env.port}`);
+    logger.info(`[api] Claritas Transport API listening on http://localhost:${env.port}`);
   });
 
   // Close cleanly on Ctrl+C / container stop.
