@@ -230,6 +230,28 @@ Is that the right rate?`,
     body: (lang) =>
       lang === 'ta' ? 'டிரைவர் பேரும் போன் நம்பரும் அனுப்புங்க\n(உதா: ரவி 98765 43210)' : "Please send the driver's name and phone number\n(e.g. Ravi 98765 43210)",
   },
+  /** "Another driver": the name first, then the number (one question at a time). */
+  askDriverName: {
+    body: (lang) => (lang === 'ta' ? 'டிரைவர் பேர் என்ன? 👤\n(உதா: ரவி)' : "What is the driver's name? 👤\n(e.g. Ravi)"),
+  },
+  askDriverPhone: {
+    body: (lang, r, name) =>
+      lang === 'ta'
+        ? `${name ? `${name} ` : 'டிரைவர் '}போன் நம்பர் அனுப்புங்க 📞\n(10 இலக்க மொபைல் நம்பர், உதா: 98765 43210)`
+        : `Please send ${name ? `${name}'s` : "the driver's"} phone number 📞\n(10-digit mobile number, e.g. 98765 43210)`,
+  },
+  /** The name step got something that isn't a name. */
+  askDriverNameAgain: {
+    body: (lang) =>
+      lang === 'ta' ? 'டிரைவர் பேர் மட்டும் அனுப்புங்க 🙏\n(உதா: ரவி)' : "Please send only the driver's name 🙏\n(e.g. Ravi)",
+  },
+  /** The number step got something that isn't a valid 10-digit mobile number. */
+  askDriverPhoneAgain: {
+    body: (lang) =>
+      lang === 'ta'
+        ? 'அந்த நம்பர் சரியா இல்ல 🙏 10 இலக்க மொபைல் நம்பர் அனுப்புங்க\n(உதா: 98765 43210)'
+        : "That doesn't look like a mobile number 🙏 Please send the 10-digit number\n(e.g. 98765 43210)",
+  },
   /** "I'm driving" but we have no valid mobile number for them. */
   askDriverMobile: {
     body: (lang) =>
