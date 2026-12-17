@@ -4,9 +4,10 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ClipboardList, Plus, RefreshCw, X } from 'lucide-react';
+import { ClipboardList, Plus, RefreshCw } from 'lucide-react';
 import { Alert, Button, EmptyState, PageHeader, Pagination, SearchInput, Skeleton, Table } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
+import RequirementFilters, { NO_FILTERS } from '../components/RequirementFilters';
 import RequirementsExportButton from '../components/RequirementsExportButton';
 import StageBadge from '../components/StageBadge';
 import { getStage } from '../config/stages';
@@ -82,9 +83,9 @@ const COLUMNS = [
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
-/** What the search box looks at: number, sales order, places, material, vehicle and the last update text. */
+/** What the search box looks at: number, sales order, places, material, vehicle, transporter and the last update text. */
 const searchText = (r) =>
-  [r.requirementNo, r.salesOrderRef, r.from?.name, r.to?.name, r.material, r.vehicleType?.name, r.lastUpdate?.message].filter(Boolean).join(' ').toLowerCase();
+  [r.requirementNo, r.salesOrderRef, r.from?.name, r.to?.name, r.material, r.vehicleType?.name, r.transporterName, r.lastUpdate?.message].filter(Boolean).join(' ').toLowerCase();
 
 /** Compares two sort values: numbers as numbers, text with the locale's rules, empty values last. */
 function compareValues(a, b) {
@@ -106,6 +107,7 @@ export default function RequirementList({ nav }) {
   const [sort, setSort] = useState(null); // { key, dir } or null = newest first, as the server sends them
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [filters, setFilters] = useState(NO_FILTERS); // vehicle, transporter, loading date range (the stage is in the address: ?stage=4)
 
   useEffect(() => {
     let cancelled = false;
@@ -122,14 +124,49 @@ export default function RequirementList({ nav }) {
   }, [filter, reloadKey]);
 
   const counts = result?.counts;
-  const allItems = result?.items || [];
-  const stageItems = stage ? allItems.filter((r) => r.currentStage === stage.no) : allItems;
+  const allItems = useMemo(() => result?.items || [], [result]);
   const clearStage = () => setParams({}, { replace: true });
   const chooseFilter = (key) => {
     setFilter(key);
     setPage(1);
     if (stage) clearStage();
   };
+  const changeStage = (value) => {
+    setPage(1);
+    setParams(value ? { stage: value } : {}, { replace: true });
+  };
+  const changeFilters = (patch) => {
+    setPage(1);
+    setFilters((now) => ({ ...now, ...patch }));
+  };
+  const clearAllFilters = () => {
+    setPage(1);
+    setFilters(NO_FILTERS);
+    clearStage();
+  };
+
+  // The choices in the vehicle and transporter lists come from the requirements loaded.
+  const vehicleOptions = useMemo(
+    () => [...new Set(allItems.map((r) => r.vehicleType?.name).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    [allItems]
+  );
+  const transporterOptions = useMemo(
+    () => [...new Set(allItems.map((r) => r.transporterName).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [allItems]
+  );
+
+  const stageItems = useMemo(
+    () =>
+      allItems.filter(
+        (r) =>
+          (!stage || r.currentStage === stage.no) &&
+          (!filters.vehicle || r.vehicleType?.name === filters.vehicle) &&
+          (!filters.transporter || r.transporterName === filters.transporter) &&
+          (!filters.loadingFrom || r.loadingDate >= filters.loadingFrom) &&
+          (!filters.loadingTo || r.loadingDate <= filters.loadingTo)
+      ),
+    [allItems, stage, filters]
+  );
 
   // Search, then sort, then cut into pages: all in the browser, the server still sends the whole list.
   const items = useMemo(() => {
@@ -173,19 +210,14 @@ export default function RequirementList({ nav }) {
             <Button
               key={f.key}
               size="sm"
-              variant={filter === f.key && !stage ? 'primary' : 'secondary'}
-              aria-pressed={filter === f.key && !stage}
+              variant={filter === f.key ? 'primary' : 'secondary'}
+              aria-pressed={filter === f.key}
               onClick={() => chooseFilter(f.key)}
             >
               {f.label}
               {counts ? ` (${counts[f.key]})` : ''}
             </Button>
           ))}
-          {stage && (
-            <Button size="sm" variant="primary" icon={X} iconPosition="right" onClick={clearStage} aria-label={`Stop showing only ${stage.label}`}>
-              {stage.label} ({items.length})
-            </Button>
-          )}
         </div>
         <div className="req-toolbar__tools">
           <SearchInput
@@ -206,6 +238,17 @@ export default function RequirementList({ nav }) {
           />
         </div>
       </div>
+
+      <RequirementFilters
+        stage={stage}
+        onStageChange={changeStage}
+        filters={filters}
+        onFiltersChange={changeFilters}
+        onClearAll={clearAllFilters}
+        vehicles={vehicleOptions}
+        transporters={transporterOptions}
+        stageDisabled={filter === 'closed'}
+      />
 
       {error && <Alert tone="danger">{error}</Alert>}
 
@@ -243,8 +286,13 @@ export default function RequirementList({ nav }) {
                     Clear search
                   </Button>
                 </>
-              ) : stage ? (
-                `No requirements at ${stage.label} right now.`
+              ) : stage || filters.vehicle || filters.transporter || filters.loadingFrom || filters.loadingTo ? (
+                <>
+                  No requirements match these filters.{' '}
+                  <Button variant="ghost" size="sm" onClick={clearAllFilters}>
+                    Clear all filters
+                  </Button>
+                </>
               ) : filter === 'closed' ? (
                 'No closed requirements yet.'
               ) : (
