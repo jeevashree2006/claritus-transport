@@ -1,6 +1,6 @@
 // Stage 1: creating a requirement. Field rules come from the server (the screen only mirrors them).
 import { expect, test } from '@playwright/test';
-import { API, authHeaders, createRequirement, mdHeaders } from './helpers.mjs';
+import { API, authHeaders, createRequirement, futureDate, mdHeaders } from './helpers.mjs';
 
 test.describe('Requirement creation rules', () => {
   let headers;
@@ -15,7 +15,7 @@ test.describe('Requirement creation rules', () => {
     material: 'Paper scrap',
     quantityTonnes: 9,
     vehicleTypeId: lk.vehicleTypes[0].id,
-    loadingDate: '2026-12-20',
+    loadingDate: futureDate(),
   });
   const create = (data) => request_.post(`${API}/requirements`, { headers, data });
   let request_;
@@ -68,8 +68,15 @@ test.describe('Requirement creation rules', () => {
     expect((await res.json()).data.errors.loadingDate).toBe('Enter a valid date');
   });
 
+  test('a loading date in the past is refused, today and later are accepted', async () => {
+    const past = await create({ ...valid(), loadingDate: futureDate(-1) });
+    expect(past.status()).toBe(400);
+    expect((await past.json()).data.errors.loadingDate).toBe('The loading date can’t be in the past');
+    expect((await create({ ...valid(), loadingDate: futureDate(0) })).status()).toBe(201);
+  });
+
   test('delivery date cannot be before the loading date', async () => {
-    const res = await create({ ...valid(), loadingDate: '2026-12-20', deliveryDate: '2026-12-10' });
+    const res = await create({ ...valid(), loadingDate: futureDate(5), deliveryDate: futureDate(2) });
     expect(res.status()).toBe(400);
     expect((await res.json()).data.errors.deliveryDate).toBeTruthy();
   });

@@ -6,6 +6,7 @@
  *  - Booking:      vehicle and driver details the approved transporter sent on WhatsApp; booked automatically once complete
  *  - Delivery:     not here - the POD upload section (DeliveryDocuments) sits inside the Step 7 form, above "POD number"
  * Trip follow-up and later steps are unchanged (the card is hidden there).
+ * The WhatsApp message log (the chat of what was sent and received) is deliberately NOT shown here.
  *
  * Usage (RequirementDetail): <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
  */
@@ -181,7 +182,6 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
             />
           )}
 
-          {view.log.length > 0 && <MessageLog log={view.log} />}
         </div>
       )}
     </Card>
@@ -558,35 +558,6 @@ function SimulateReply({ view, stage, busy, onSend }) {
           Receive this reply
         </Button>
       </div>
-    </details>
-  );
-}
-
-/* ------------------------------------------------------------------ Message log */
-
-function MessageLog({ log }) {
-  return (
-    <details className="agent-log">
-      <summary>WhatsApp messages ({log.length})</summary>
-      <ol className="agent-log__list">
-        {log.map((m) => (
-          <li key={m.id} className={`agent-log__item agent-log__item--${m.direction}`}>
-            <p className="agent-log__meta">
-              {m.direction === 'in' ? `From ${m.transporter || 'unknown number'}` : `To ${m.transporter || '—'} · ${m.kind.replace('_', ' ')}`}
-              {' · '}
-              {formatDateTime(m.at)} · {m.statusLabel}
-            </p>
-            <p className="agent-log__body">{m.body}</p>
-            {m.buttons?.length > 0 && (
-              <ul className="agent-log__buttons" aria-label="Buttons sent with this message">
-                {m.buttons.map((title) => (
-                  <li key={title}>{title}</li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ol>
     </details>
   );
 }

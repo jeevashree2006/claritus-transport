@@ -1,6 +1,9 @@
 // Shared helpers for the end-to-end tests: sign in, look up ids, create a requirement through the API.
 import { expect } from '@playwright/test';
 
+/** A loading date a few days from today (India time), so tests keep working as the calendar moves on. */
+export const futureDate = (days = 3) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + days * 86_400_000));
+
 export const API = process.env.E2E_API_URL || 'http://localhost:5001/api';
 export const ADMIN = { username: process.env.E2E_USER || 'admin', password: process.env.E2E_PASSWORD || 'Admin@123' };
 
@@ -27,7 +30,7 @@ export async function createRequirement(request, headers, { from = 'Chennai', to
       material: 'Paper scrap',
       quantityTonnes: 9,
       vehicleTypeId: id(lk.vehicleTypes, vehicle),
-      loadingDate: '2026-12-20',
+      loadingDate: futureDate(),
       salesOrderRef: `PW-${Date.now()}`,
       ...rest,
     },

@@ -2,7 +2,7 @@
  * All routes. Module routes are generated from config/menu.js -
  * don't add module routes by hand here.
  */
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import AppLayout from '../components/layout/AppLayout';
 import { Loader } from '../components/ui-kit';
 import { MENU } from '../config/menu';
@@ -15,6 +15,12 @@ import { ProtectedRoute } from './ProtectedRoute';
 function HomeRedirect() {
   const { user } = useAuth();
   return <Navigate to={getHomePath(user?.role)} replace />;
+}
+
+/** A shareable link to one requirement: /requirements/REQ-0069 opens the requirement page for it. */
+function RequirementLink() {
+  const { ref } = useParams();
+  return <Navigate to={`/requirements?id=${encodeURIComponent(ref)}`} replace />;
 }
 
 /** The login page is only for signed-out users. */
@@ -53,6 +59,8 @@ export function AppRoutes() {
               }
             />
           ))}
+
+          <Route path="requirements/:ref" element={<RequirementLink />} />
 
           {/* Unknown address -> the role's home page */}
           <Route path="*" element={<HomeRedirect />} />

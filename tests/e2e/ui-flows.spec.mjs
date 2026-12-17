@@ -47,7 +47,8 @@ test.describe('Sign in and out', () => {
         for (const k of Object.keys(store)) store.setItem(k, 'broken-token');
       }
     });
-    await page.goto('/requirements');
+    // the app may redirect to /login while this navigation is still loading, which aborts it - that is fine
+    await page.goto('/requirements').catch(() => {});
     await expect(page).toHaveURL(/\/login/);
   });
 
@@ -80,15 +81,27 @@ test.describe('Requirements screens', () => {
     await expect(page.getByRole('button', { name: /Save quotations/ })).toBeVisible();
   });
 
-  test('the AI agent card is not on the requirement page', async ({ page, request }) => {
+  test('a link to one requirement (/requirements/REQ-0001) opens that requirement', async ({ page, request }) => {
+    const ctx = await advanceTo(request, await authHeaders(request), 'quotations');
+    await signIn(page);
+    await page.goto(`/requirements/${ctx.ref}`);
+    await expect(page).toHaveURL(new RegExp(`/requirements\\?id=${ctx.ref}`));
+    await expect(page.getByRole('heading', { name: new RegExp(ctx.ref) })).toBeVisible();
+  });
+
+  test('a link to a requirement sends a signed-out visitor to sign in first', async ({ page }) => {
+    await page.goto('/requirements/REQ-0001');
+    await expect(page).toHaveURL(/\/login/);
+  });
+
+  test('the AI agent card is shown without the WhatsApp message log', async ({ page, request }) => {
     const ctx = await advanceTo(request, await authHeaders(request), 'quotations');
     await signIn(page);
     await menuLink(page, 'Requirements').click();
     await page.getByText(ctx.ref, { exact: true }).first().click();
     await expect(page.getByRole('heading', { name: /Step 3 of 8/ })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'AI agent' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'AI agent' })).toBeVisible();
     await expect(page.getByText(/WhatsApp messages \(\d+\)/)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Send reminder now/ })).toHaveCount(0);
   });
 
   test('saving quotes in the form moves to Rate approval', async ({ page, request }) => {

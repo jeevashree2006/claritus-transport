@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, CheckCheck, ClipboardList, History, ListChecks } from 'lucide-react';
 import { Alert, Button, Card, Loader } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
+import AgentPanel from '../../agent/AgentPanel';
 import DetailGrid from '../components/DetailGrid';
 import DoneSoFar from '../components/DoneSoFar';
 import HistoryList from '../components/HistoryList';
@@ -90,6 +91,7 @@ export default function RequirementDetail({ requirementRef, nav }) {
 
       <div className="req-two-col">
         <div className="req-stack">
+          <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
           <Card
             title={r.status === 'open' && nextStage ? `Step ${nextStage.no} of 8: ${nextStage.label}` : 'Trip closed'}
             icon={ListChecks}
