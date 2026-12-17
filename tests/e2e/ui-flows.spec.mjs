@@ -94,13 +94,13 @@ test.describe('Requirements screens', () => {
     await expect(page).toHaveURL(/\/login/);
   });
 
-  test('the AI agent card is shown without the WhatsApp message log', async ({ page, request }) => {
+  test('the AI agent workflow is not shown on the requirement page', async ({ page, request }) => {
     const ctx = await advanceTo(request, await authHeaders(request), 'quotations');
     await signIn(page);
     await menuLink(page, 'Requirements').click();
     await page.getByText(ctx.ref, { exact: true }).first().click();
     await expect(page.getByRole('heading', { name: /Step 3 of 8/ })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'AI agent' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'AI agent' })).toHaveCount(0);
     await expect(page.getByText(/WhatsApp messages \(\d+\)/)).toHaveCount(0);
   });
 
