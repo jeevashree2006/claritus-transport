@@ -4,10 +4,22 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CheckCheck, ClipboardList, FileText, History, LayoutList, ListChecks } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bot,
+  CheckCheck,
+  ClipboardList,
+  FileText,
+  History,
+  LayoutList,
+  ListChecks,
+  ShieldCheck,
+} from 'lucide-react';
 import { Alert, Button, Card, EmptyState, Loader } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
-import AgentPanel from '../../agent/AgentPanel';
+import DeliveryDocuments from '../../agent/DeliveryDocuments';
+import TransporterCheck from '../../agent/TransporterCheck';
+import useVetting from '../../agent/useVetting';
 import CancelRequirement from '../components/CancelRequirement';
 import DetailGrid from '../components/DetailGrid';
 import DoneSoFar from '../components/DoneSoFar';
@@ -23,13 +35,42 @@ import { formatDate, formatDateTime, formatTonnes } from '../utils/format';
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutList },
+  { key: 'ai-agent', label: 'AI agent', icon: Bot },
+  { key: 'transporter-check', label: 'Transporter check', icon: ShieldCheck },
   { key: 'sales-order', label: 'Sales order', icon: FileText },
 ];
+const TAB_KEYS = new Set(TABS.map((t) => t.key));
+
+// The AI agent tab is only for the POD at Delivery (7); the transporter check only at Rate approval (4).
+// (The agent still works in the background on the other steps; its replies fill the step forms.)
+const agentActive = (r) => r.status === 'open' && r.currentStage === 7;
+const checkActive = (r) => r.status === 'open' && r.currentStage === 4; // Rate approval only
+
+function TransporterCheckTab({ requirement }) {
+  const active = checkActive(requirement);
+  const vetting = useVetting(requirement.requirementNo, { enabled: active });
+  if (!active || (vetting && !vetting.candidates.length)) {
+    return (
+      <Card>
+        <EmptyState
+          icon={ShieldCheck}
+          title="Nothing to check right now"
+          description={
+            active
+              ? 'The transporter check appears here as soon as quotes arrive.'
+              : 'The transporter check compares quoting transporters at the Quotations and Rate approval steps.'
+          }
+        />
+      </Card>
+    );
+  }
+  return <TransporterCheck vetting={vetting} />;
+}
 
 export default function RequirementDetail({ requirementRef, nav }) {
   // The open tab lives in the URL (?id=REQ-0049&tab=sales-order), so a refresh or shared link keeps it.
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'sales-order' ? 'sales-order' : 'overview';
+  const wanted = TAB_KEYS.has(params.get('tab')) ? params.get('tab') : 'overview';
   const openTab = (key) => {
     const next = new URLSearchParams(params);
     if (key === 'overview') next.delete('tab');
@@ -90,6 +131,16 @@ export default function RequirementDetail({ requirementRef, nav }) {
 
   const r = requirement;
   const nextStage = getStage(r.currentStage);
+  // Only tabs with something to show at this step: AI agent while it works, Transporter check at
+  // Rate approval, Sales order once booked. A link to a hidden tab opens the Overview.
+  const shownTabs = TABS.filter(
+    (t) =>
+      t.key === 'overview' ||
+      (t.key === 'ai-agent' && agentActive(r)) ||
+      (t.key === 'transporter-check' && checkActive(r)) ||
+      (t.key === 'sales-order' && Boolean(r.booking))
+  );
+  const tab = shownTabs.some((t) => t.key === wanted) ? wanted : 'overview';
 
   return (
     <div className="req-page">
@@ -119,7 +170,7 @@ export default function RequirementDetail({ requirementRef, nav }) {
       <StageStepper currentStage={r.currentStage} status={r.status} />
 
       <nav className="req-tabs" role="tablist" aria-label="Requirement views">
-        {TABS.map((t) => {
+        {shownTabs.map((t) => {
           const Icon = t.icon;
           const active = tab === t.key;
           return (
@@ -134,6 +185,8 @@ export default function RequirementDetail({ requirementRef, nav }) {
               <Icon size={16} aria-hidden="true" />
               {t.label}
               {t.key === 'sales-order' && r.booking && <span className="req-tab__dot" aria-label="ready" />}
+              {t.key === 'ai-agent' && agentActive(r) && <span className="req-tab__dot" aria-label="working" />}
+              {t.key === 'transporter-check' && checkActive(r) && <span className="req-tab__dot" aria-label="to review" />}
             </button>
           );
         })}
@@ -141,7 +194,19 @@ export default function RequirementDetail({ requirementRef, nav }) {
 
       {saved && saved.stage === r.currentStage && <Alert tone="success">{saved.text}</Alert>}
 
-      {tab === 'sales-order' ? (
+      {tab === 'ai-agent' ? (
+        agentActive(r) ? (
+          <Card title="AI agent: delivery document (POD)" icon={Bot}>
+            <DeliveryDocuments requirementNo={r.requirementNo} />
+          </Card>
+        ) : (
+          <Card>
+            <EmptyState icon={Bot} title="Nothing here at this step" description="The AI agent tab is used for the POD at Delivery (Step 7)." />
+          </Card>
+        )
+      ) : tab === 'transporter-check' ? (
+        <TransporterCheckTab requirement={r} />
+      ) : tab === 'sales-order' ? (
         r.booking ? (
           <SalesOrderCard requirement={r} />
         ) : (
@@ -156,10 +221,6 @@ export default function RequirementDetail({ requirementRef, nav }) {
       ) : (
       <div className="req-two-col">
         <div className="req-stack">
-          {/* At the Quotations step only the quotation form is shown (AI agent card hidden). */}
-          {r.currentStage !== 3 && (
-            <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
-          )}
           <Card
             title={
               r.status === 'open' && nextStage

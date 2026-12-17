@@ -4,7 +4,7 @@
  *  - Quotations:   replies read by the agent, ranked lowest quote first; "No reply arrived" + reminders;
  *                  the admin approves one manually
  *  - Booking:      vehicle and driver details the approved transporter sent on WhatsApp; booked automatically once complete
- *  - Delivery:     not here - the POD upload section (DeliveryDocuments) sits inside the Step 7 form, above "POD number"
+ *  - Delivery:     not here - the POD upload section (DeliveryDocuments) is in the requirement's AI agent tab at Step 7
  * Trip follow-up and later steps are unchanged (the card is hidden there).
  *
  * Usage (RequirementDetail): <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
@@ -33,7 +33,6 @@ import {
   rateError as rateLimitError,
 } from '../requirements/utils/format';
 import { agentService } from './agentService';
-import TransporterCheck from './TransporterCheck';
 import useVetting, { needsReason, vettingFor } from './useVetting';
 import './AgentPanel.css';
 
@@ -135,8 +134,6 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
     </span>
   );
 
-  const showCheck = stage === STAGE.QUOTATIONS || stage === STAGE.RATE_APPROVAL;
-
   return (
     <>
     <Card title="AI agent" icon={Bot} action={action} className="agent-panel">
@@ -213,7 +210,6 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
         </div>
       )}
     </Card>
-    {showCheck && <TransporterCheck vetting={vetting} />}
     </>
   );
 }

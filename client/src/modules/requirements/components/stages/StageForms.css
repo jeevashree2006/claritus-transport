@@ -173,3 +173,10 @@
   font-weight: var(--font-weight-bold);
   color: var(--color-text) !important;
 }
+
+/* Delivery: AI agent rejected the POD - reason and Reject button. */
+.stage-form__reject {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
