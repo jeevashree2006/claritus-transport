@@ -30,6 +30,7 @@ const KIND = {
   follow_up: 'Follow-up',
   trip_request: 'Trip details request',
   pod_request: 'POD request',
+  pod_rejected: 'POD rejected',
   answer: 'Answer',
   to_manager: 'Sent to manager',
   reply: 'Reply',
