@@ -1,6 +1,6 @@
 // Stages 2 to 8, driven through the real API. Each test builds its own requirement.
 import { expect, test } from '@playwright/test';
-import { API, advanceTo, agentView, authHeaders, createRequirement, uniq } from './helpers.mjs';
+import { API, advanceTo, agentView, authHeaders, createRequirement, giveFinalApproval, uniq } from './helpers.mjs';
 
 let headers;
 test.beforeAll(async ({ request }) => {
@@ -201,6 +201,7 @@ test.describe('Delivery (stage 7)', () => {
 test.describe('Payment (stage 8)', () => {
   test('payable is the approved rate minus damage', async ({ request }) => {
     const ctx = await advanceTo(request, headers, 'payment', { damage: 2000 });
+    await giveFinalApproval(request, headers, ctx.ref, ctx.transporterId);
     const wrong = await act(request, ctx.ref, 'payment', { amount: 50000, utr: `UTR${uniq()}0000`.slice(0, 16) });
     expect(wrong.status()).toBe(400);
     expect(await message(wrong)).toMatch(/must equal the payable amount, .*48,000/);
@@ -208,6 +209,7 @@ test.describe('Payment (stage 8)', () => {
 
   test('the right amount with a UTR closes the requirement', async ({ request }) => {
     const ctx = await advanceTo(request, headers, 'payment');
+    await giveFinalApproval(request, headers, ctx.ref, ctx.transporterId);
     const res = await act(request, ctx.ref, 'payment', { amount: 50000, utr: `UTR${uniq()}0000`.slice(0, 16) });
     expect(res.status()).toBe(200);
     expect(await message(res)).toBe('Payment recorded. Trip closed.');
@@ -218,8 +220,10 @@ test.describe('Payment (stage 8)', () => {
   test('the same UTR cannot be used twice', async ({ request }) => {
     const utr = `DUP${uniq()}0000`.slice(0, 16);
     const a = await advanceTo(request, headers, 'payment');
+    await giveFinalApproval(request, headers, a.ref, a.transporterId);
     expect((await act(request, a.ref, 'payment', { amount: 50000, utr })).status()).toBe(200);
     const b = await advanceTo(request, headers, 'payment');
+    await giveFinalApproval(request, headers, b.ref, b.transporterId);
     const res = await act(request, b.ref, 'payment', { amount: 50000, utr });
     expect(res.status()).toBe(409);
     expect(await message(res)).toBe('This UTR is already recorded against another payment.');
