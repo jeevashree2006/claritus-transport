@@ -12,6 +12,11 @@
   color: var(--color-text);
 }
 
+.field__required {
+  color: var(--color-danger);
+  font-weight: var(--font-weight-bold);
+}
+
 .field__hint,
 .field__error {
   font-size: var(--font-size-xs);

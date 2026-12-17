@@ -3,7 +3,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Calendar, FileText, MapPin, Package, Weight } from 'lucide-react';
-import { Alert, Button, Card, Input, Loader, PageHeader, Select } from '../../../components/ui-kit';
+import { Alert, Button, Card, FormSection, Input, Loader, PageHeader, Select } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import RoutePlate from '../components/RoutePlate';
 import { getFieldErrors, requirementsService } from '../services/requirementsService';
@@ -83,6 +83,9 @@ function validate(v, vehicleTypes = []) {
 
 const FIELD_ORDER = Object.keys(EMPTY);
 
+/** When one of these is left, the field next to it is checked again (see handleBlur). */
+const DEPENDENTS = { vehicleTypeId: ['quantityTonnes'], loadingDate: ['deliveryDate'], fromLocationId: ['toLocationId'] };
+
 export default function RequirementCreate({ nav }) {
   const [lookups, setLookups] = useState(null);
   const [lookupError, setLookupError] = useState('');
@@ -145,6 +148,7 @@ export default function RequirementCreate({ nav }) {
     () => (lookups?.vehicleTypes || []).map((v) => ({ value: String(v.id), label: `${v.name} (up to ${v.capacityTonnes} t)` })),
     [lookups]
   );
+  const selectedVehicle = lookups?.vehicleTypes.find((v) => String(v.id) === String(values.vehicleTypeId));
   const nameOf = (id, typed) => (id === OTHER ? typed.trim() || undefined : lookups?.locations.find((l) => String(l.id) === id)?.name);
   /** Under an "Other location" name: where it was found on the map, or that it wasn't. */
   const mapHint = (side, typed) => {
@@ -161,6 +165,25 @@ export default function RequirementCreate({ nav }) {
     setValues((prev) => ({ ...prev, [name]: value }));
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: undefined }));
     if (serverError) setServerError('');
+  };
+
+  // Checks one field when the person leaves it, so a mistake shows next to the field, not only after Create.
+  // Fields that depend on it (the load against the truck, the delivery date against the loading date) are checked too,
+  // but only when they already have a value.
+  const handleBlur = (event) => {
+    const { name } = event.target;
+    const next = event.relatedTarget;
+    // Going to a button (Create, Cancel, Back): an error line would push the button down before the click lands.
+    if (next && (next.tagName === 'BUTTON' || next.closest?.('.req-form-actions'))) return;
+    if (!FIELD_ORDER.includes(name)) return;
+    const all = validate(values, lookups?.vehicleTypes);
+    setErrors((prev) => {
+      const out = { ...prev, [name]: all[name] };
+      (DEPENDENTS[name] || []).forEach((dep) => {
+        if (values[dep]) out[dep] = all[dep];
+      });
+      return out;
+    });
   };
 
   const focusFirstError = (errs) => {
@@ -214,147 +237,180 @@ export default function RequirementCreate({ nav }) {
               <form ref={formRef} className="req-form" onSubmit={handleSubmit} noValidate>
                 {serverError && <Alert tone="danger">{serverError}</Alert>}
 
-                <div className="req-form-grid">
-                  <Select
-                    label="Loading location"
-                    name="fromLocationId"
-                    placeholder="Choose a place"
-                    options={locationOptions}
-                    value={values.fromLocationId}
-                    onChange={handleChange}
-                    error={errors.fromLocationId}
-                    disabled={submitting}
-                  />
-                  <Select
-                    label="Destination"
-                    name="toLocationId"
-                    placeholder="Choose a place"
-                    options={locationOptions}
-                    value={values.toLocationId}
-                    onChange={handleChange}
-                    error={errors.toLocationId}
-                    disabled={submitting}
-                  />
-                </div>
+                <p className="req-required-note">
+                  <span className="field__required" aria-hidden="true">
+                    *
+                  </span>{' '}
+                  Required fields
+                </p>
 
-                {(values.fromLocationId === OTHER || values.toLocationId === OTHER) && (
+                <FormSection title="Route" description="Where the load is picked up and where it goes">
                   <div className="req-form-grid">
-                    {values.fromLocationId === OTHER ? (
-                      <Input
-                        label="Loading location name"
-                        name="fromPlace"
-                        icon={MapPin}
-                        placeholder="e.g. Sriperumbudur"
-                        maxLength={120}
-                        value={values.fromPlace}
-                        onChange={handleChange}
-                        error={errors.fromPlace}
-                        hint={mapHint('from', values.fromPlace)}
-                        disabled={submitting}
-                      />
-                    ) : (
-                      <span />
-                    )}
-                    {values.toLocationId === OTHER ? (
-                      <Input
-                        label="Destination name"
-                        name="toPlace"
-                        icon={MapPin}
-                        placeholder="e.g. Tirupur"
-                        maxLength={120}
-                        value={values.toPlace}
-                        onChange={handleChange}
-                        error={errors.toPlace}
-                        hint={mapHint('to', values.toPlace)}
-                        disabled={submitting}
-                      />
-                    ) : (
-                      <span />
-                    )}
+                    <Select
+                      label="Loading location"
+                      name="fromLocationId"
+                      required
+                      placeholder="Choose a place"
+                      options={locationOptions}
+                      value={values.fromLocationId}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      error={errors.fromLocationId}
+                      disabled={submitting}
+                    />
+                    <Select
+                      label="Destination"
+                      name="toLocationId"
+                      required
+                      placeholder="Choose a place"
+                      options={locationOptions}
+                      value={values.toLocationId}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      error={errors.toLocationId}
+                      disabled={submitting}
+                    />
                   </div>
-                )}
 
+                  {(values.fromLocationId === OTHER || values.toLocationId === OTHER) && (
+                    <div className="req-form-grid">
+                      {values.fromLocationId === OTHER ? (
+                        <Input
+                          label="Loading location name"
+                          name="fromPlace"
+                          required
+                          icon={MapPin}
+                          placeholder="e.g. Sriperumbudur"
+                          maxLength={120}
+                          value={values.fromPlace}
+                          onChange={handleChange}
+                          onBlur={handleBlur}
+                          error={errors.fromPlace}
+                          hint={mapHint('from', values.fromPlace)}
+                          disabled={submitting}
+                        />
+                      ) : (
+                        <span />
+                      )}
+                      {values.toLocationId === OTHER ? (
+                        <Input
+                          label="Destination name"
+                          name="toPlace"
+                          required
+                          icon={MapPin}
+                          placeholder="e.g. Tirupur"
+                          maxLength={120}
+                          value={values.toPlace}
+                          onChange={handleChange}
+                          onBlur={handleBlur}
+                          error={errors.toPlace}
+                          hint={mapHint('to', values.toPlace)}
+                          disabled={submitting}
+                        />
+                      ) : (
+                        <span />
+                      )}
+                    </div>
+                  )}
+                </FormSection>
 
-                <Input
-                  label="Material"
-                  name="material"
-                  icon={Package}
-                  placeholder="Packaged FMCG goods"
-                  maxLength={200}
-                  value={values.material}
-                  onChange={handleChange}
-                  error={errors.material}
-                  disabled={submitting}
-                />
-
-                <div className="req-form-grid">
+                <FormSection title="Load" description="What is being moved, and the truck it needs">
                   <Input
-                    label="Quantity (tonnes)"
-                    name="quantityTonnes"
-                    inputMode="decimal"
-                    icon={Weight}
-                    placeholder="8"
-                    value={values.quantityTonnes}
+                    label="Material"
+                    name="material"
+                    required
+                    icon={Package}
+                    placeholder="Packaged FMCG goods"
+                    maxLength={200}
+                    value={values.material}
                     onChange={handleChange}
-                    error={errors.quantityTonnes}
+                    onBlur={handleBlur}
+                    error={errors.material}
                     disabled={submitting}
                   />
-                  <Select
-                    label="Vehicle type"
-                    name="vehicleTypeId"
-                    placeholder="Choose a vehicle"
-                    options={vehicleOptions}
-                    value={values.vehicleTypeId}
-                    onChange={handleChange}
-                    error={errors.vehicleTypeId}
-                    disabled={submitting}
-                  />
-                </div>
 
-                <div className="req-form-grid">
-                  <Input
-                    label="Loading date"
-                    name="loadingDate"
-                    type="date"
-                    icon={Calendar}
-                    min={todayIso()}
-                    value={values.loadingDate}
-                    onChange={handleChange}
-                    error={errors.loadingDate}
-                    disabled={submitting}
-                  />
+                  <div className="req-form-grid">
+                    <Input
+                      label="Quantity (tonnes)"
+                      name="quantityTonnes"
+                      required
+                      inputMode="decimal"
+                      icon={Weight}
+                      placeholder="8"
+                      value={values.quantityTonnes}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      error={errors.quantityTonnes}
+                      hint={selectedVehicle ? `A ${selectedVehicle.name} truck carries up to ${selectedVehicle.capacityTonnes} t` : undefined}
+                      disabled={submitting}
+                    />
+                    <Select
+                      label="Vehicle type"
+                      name="vehicleTypeId"
+                      required
+                      placeholder="Choose a vehicle"
+                      options={vehicleOptions}
+                      value={values.vehicleTypeId}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      error={errors.vehicleTypeId}
+                      disabled={submitting}
+                    />
+                  </div>
+                </FormSection>
+
+                <FormSection title="Dates and reference" description="When the truck must load, and your own order number">
+                  <div className="req-form-grid">
+                    <Input
+                      label="Loading date"
+                      name="loadingDate"
+                      required
+                      type="date"
+                      icon={Calendar}
+                      min={todayIso()}
+                      value={values.loadingDate}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      error={errors.loadingDate}
+                      hint="Today or a later date"
+                      disabled={submitting}
+                    />
+                    <Input
+                      label={
+                        <>
+                          Expected delivery date <span className="req-optional">(optional)</span>
+                        </>
+                      }
+                      name="deliveryDate"
+                      type="date"
+                      icon={Calendar}
+                      min={values.loadingDate || todayIso()}
+                      value={values.deliveryDate}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      error={errors.deliveryDate}
+                      hint="On or after the loading date"
+                      disabled={submitting}
+                    />
+                  </div>
+
                   <Input
                     label={
                       <>
-                        Expected delivery date <span className="req-optional">(optional)</span>
+                        Sales order reference <span className="req-optional">(optional)</span>
                       </>
                     }
-                    name="deliveryDate"
-                    type="date"
-                    icon={Calendar}
-                    min={values.loadingDate || todayIso()}
-                    value={values.deliveryDate}
+                    name="salesOrderRef"
+                    icon={FileText}
+                    placeholder="SO-2026-1182"
+                    maxLength={60}
+                    value={values.salesOrderRef}
                     onChange={handleChange}
-                    error={errors.deliveryDate}
+                    onBlur={handleBlur}
+                    error={errors.salesOrderRef}
                     disabled={submitting}
                   />
-                </div>
-
-                <Input
-                  label={
-                    <>
-                      Sales order reference <span className="req-optional">(optional)</span>
-                    </>
-                  }
-                  name="salesOrderRef"
-                  icon={FileText}
-                  placeholder="SO-2026-1182"
-                  maxLength={60}
-                  value={values.salesOrderRef}
-                  onChange={handleChange}
-                  error={errors.salesOrderRef}
-                  disabled={submitting}
-                />
+                </FormSection>
 
                 <div className="req-form-actions">
                   <Button variant="secondary" onClick={nav.toList} disabled={submitting}>

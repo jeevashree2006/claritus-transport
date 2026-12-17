@@ -8,6 +8,7 @@ export { Badge } from './Badge';
 export { Button } from './Button';
 export { Card } from './Card';
 export { EmptyState } from './EmptyState';
+export { FormSection } from './FormSection';
 export { Input } from './Input';
 export { Loader } from './Loader';
 export { Logo, LOGO_MARK_SRC, LOGO_SRC } from './Logo';
