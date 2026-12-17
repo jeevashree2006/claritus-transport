@@ -41,3 +41,74 @@ export async function createRequirement(request, headers, { from = 'Chennai', to
 export async function agentView(request, headers, ref) {
   return (await (await request.get(`${API}/agent/requirements/${ref}`, { headers })).json()).data.agent;
 }
+
+/* ---------------------------------------------------------------- more helpers (full test suite) */
+
+export const MD = { username: 'md', password: process.env.E2E_MD_PASSWORD || 'Md@12345' };
+
+export const login = (request, creds) => request.post(`${API}/auth/login`, { data: creds });
+
+export async function mdHeaders(request) {
+  const res = await login(request, MD);
+  expect(res.ok(), 'md sign-in').toBeTruthy();
+  return { Authorization: `Bearer ${(await res.json()).data.token}` };
+}
+
+/** A random valid 10-digit Indian mobile number (starts with 9). */
+export const randomMobile = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
+export const uniq = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`.toUpperCase();
+
+/** Creates a transporter and returns the whole JSON body. Use over = {...} to break a field. */
+export async function postTransporter(request, headers, over = {}) {
+  const mobile = randomMobile();
+  const data = {
+    name: `PW Transport ${uniq()}`,
+    contactPerson: 'Test Contact',
+    mobile,
+    whatsapp: mobile,
+    city: 'Chennai',
+    ...over,
+  };
+  const res = await request.post(`${API}/transporters`, { headers, data });
+  return { res, data, body: await res.json().catch(() => ({})) };
+}
+
+/** Id and code of a transporter from a create/get response, whatever the field names are. */
+export const transporterOf = (body) => {
+  const t = body.data?.transporter || body.data;
+  return { id: t.id, code: t.code || t.transporterNo || t.ref || String(t.id) };
+};
+
+const STAGES = ['quotations', 'rate', 'booking', 'trip', 'delivery', 'payment', 'closed'];
+const post = async (request, headers, ref, path, data) => {
+  const res = await request.post(`${API}/requirements/${ref}/${path}`, { headers, data });
+  expect(res.ok(), `${path}: ${res.status()} ${await res.text()}`).toBeTruthy();
+};
+
+/**
+ * Creates a requirement and walks it forward to the start of `stage`
+ * (quotations, rate, booking, trip, delivery, payment) or all the way to `closed`.
+ * Everything goes through the real API, the same calls the screens make.
+ */
+export async function advanceTo(request, headers, stage = 'quotations', opts = {}) {
+  const ref = await createRequirement(request, headers, opts);
+  await expect.poll(async () => (await agentView(request, headers, ref)).run?.status, { timeout: 20_000 }).toBe('enquiry_sent');
+  await expect.poll(async () => (await agentView(request, headers, ref)).quotes.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
+  const quotes = (await agentView(request, headers, ref)).quotes;
+  const ids = quotes.map((q) => q.transporterId);
+  const ctx = { ref, transporterId: ids[0], transporterIds: ids, rate: 50000 };
+  const at = STAGES.indexOf(stage);
+  if (at <= 0) return ctx;
+  await post(request, headers, ref, 'quotations', { quotes: ids.slice(0, 2).map((transporterId, i) => ({ transporterId, amount: 50000 + i * 3000 })) });
+  if (at <= 1) return ctx;
+  await post(request, headers, ref, 'rate-approval', { transporterId: ids[0], approvedRate: 50000, note: 'Automated test approval' });
+  if (at <= 2) return ctx;
+  await post(request, headers, ref, 'booking', { vehicleNo: 'TN 70 AB 4521', driverName: 'Test Driver', driverMobile: '9876543210' });
+  if (at <= 3) return ctx;
+  for (const milestone of ['loaded', 'departed', 'reached', 'unloaded']) await post(request, headers, ref, 'milestones', { milestone });
+  if (at <= 4) return ctx;
+  await post(request, headers, ref, 'delivery', { podNumber: `POD${uniq()}`, damageAmount: opts.damage || 0, damageNote: opts.damage ? 'Test damage' : undefined });
+  if (at <= 5) return ctx;
+  await post(request, headers, ref, 'payment', { amount: 50000 - (opts.damage || 0), utr: `UTR${uniq()}00000`.slice(0, 20) });
+  return ctx;
+}

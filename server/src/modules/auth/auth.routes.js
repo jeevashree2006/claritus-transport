@@ -7,9 +7,10 @@ import * as authController from './auth.controller.js';
 const router = Router();
 
 // Slow down password guessing: 10 failed attempts per 15 minutes per IP (successful logins don't count).
+// LOGIN_RATE_LIMIT only exists so repeated automated test runs are not locked out; leave it unset in production.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  limit: Number(process.env.LOGIN_RATE_LIMIT) || 10,
   skipSuccessfulRequests: true,
   standardHeaders: 'draft-7',
   legacyHeaders: false,

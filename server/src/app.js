@@ -40,11 +40,12 @@ app.use(
 );
 
 // General limit for the whole API: 300 requests per minute per IP. (Sign-in has its own, stricter limit.)
+// API_RATE_LIMIT only exists so the automated tests (one IP, very fast) are not refused; leave it unset in production.
 app.use(
   '/api',
   rateLimit({
     windowMs: 60 * 1000,
-    limit: 300,
+    limit: Number(process.env.API_RATE_LIMIT) || 300,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skip: (req) => req.path === '/health',
