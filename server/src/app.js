@@ -24,7 +24,7 @@ import transporterRoutes from './modules/transporters/transporters.routes.js';
 const app = express();
 
 app.disable('x-powered-by');
-if (isProduction) app.set('trust proxy', 1); // behind Nginx/Caddy: use the real client IP (rate limiting)
+if (isProduction) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1); // hops of reverse proxy in front (Railway: 2) so rate limits see each user's real IP
 app.use(helmet());
 app.use(cors({ origin: env.clientUrl }));
 // Meta sends bursts of delivery receipts, so the webhook gets a higher limit than the rest of the API.

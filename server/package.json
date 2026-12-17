@@ -6,7 +6,7 @@
   "main": "src/server.js",
   "scripts": {
     "dev": "node --watch src/server.js",
-    "start": "node src/server.js",
+    "start": "npm run db:setup && node src/server.js",
     "test": "node --test tests/*.test.js",
     "db:migrate": "node database/migrate.js",
     "db:seed": "node database/seed.js",
@@ -28,7 +28,7 @@
     "pino-http": "^11.0.0"
   },
   "engines": {
-    "node": ">=18.18"
+    "node": ">=20"
   },
   "devDependencies": {
     "pino-pretty": "^13.2.0"
