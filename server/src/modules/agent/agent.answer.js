@@ -6,6 +6,7 @@
  *                       (payment terms, advance, exact address, ...) comes back as "can't answer",
  *                       and the agent then gives the manager's number from Settings > WhatsApp chat.
  */
+import { logger } from '../../utils/logger.js';
 import { isLlmEnabled } from './agent.config.js';
 import { askLLM } from './agent.reader.js';
 import { money } from './agent.messages.js';
@@ -90,7 +91,7 @@ export async function understandRequest(text) {
     );
     return { intent: out.intent, language: out.language || '' };
   } catch (error) {
-    console.warn(`[agent:llm] Could not read a request: ${error.message}`);
+    logger.warn(`[agent:llm] Could not read a request: ${error.message}`);
     return null;
   }
 }
@@ -144,7 +145,7 @@ export async function answerQuestion(question, facts, lang) {
     }
     return { canAnswer: Boolean(out.can_answer) && Boolean(answer), answer };
   } catch (error) {
-    console.warn(`[agent:llm] Could not answer a question: ${error.message}`);
+    logger.warn(`[agent:llm] Could not answer a question: ${error.message}`);
     return { canAnswer: false, answer: '' };
   }
 }

@@ -7,6 +7,7 @@
  * "same as last time", several messages, ...). Without a key - or if the call fails - simple
  * built-in rules are used, so the flow never stops because of the LLM.
  */
+import { logger } from '../../utils/logger.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { agentConfig, isLlmEnabled, llmProvider } from './agent.config.js';
 
@@ -220,7 +221,7 @@ export async function readQuote(text, ctx) {
       source: 'llm',
     };
   } catch (error) {
-    console.warn(`[agent:llm] Falling back to rules for a quote: ${error.message}`);
+    logger.warn(`[agent:llm] Falling back to rules for a quote: ${error.message}`);
     return ruleQuote(text);
   }
 }
@@ -281,7 +282,7 @@ export function ruleTripDetails(text) {
   // A plain name with no label: "TN88Y2369, velu, 9360497775" or a message that is just "Velu".
   const plain = (line) =>
     line
-      .split(/[,;|\/]+/)
+      .split(/[,;|/]+/)
       .map((p) => p.trim())
       .filter((p) => /^[A-Za-z][A-Za-z.]*(?:\s+[A-Za-z][A-Za-z.]*){0,2}$/.test(p) && p.replace(/\./g, '').length >= 2)
       .filter((p) => !p.split(/\s+/).some((w) => NOT_A_NAME.has(w.toLowerCase().replace(/\./g, ''))))
@@ -322,7 +323,7 @@ export async function readTripDetails(text, ctx) {
       source: 'llm',
     };
   } catch (error) {
-    console.warn(`[agent:llm] Falling back to rules for trip details: ${error.message}`);
+    logger.warn(`[agent:llm] Falling back to rules for trip details: ${error.message}`);
     return ruleTripDetails(text);
   }
 }
@@ -513,7 +514,7 @@ export async function answerQuestion(message, facts) {
     const answer = isQuestion ? String(out.answer || '').trim().slice(0, 600) : '';
     return { isQuestion, canAnswer: answer.length > 0, answer, source: 'llm' };
   } catch (error) {
-    console.warn(`[agent:llm] Falling back to rules for a question: ${error.message}`);
+    logger.warn(`[agent:llm] Falling back to rules for a question: ${error.message}`);
     return byRules();
   }
 }

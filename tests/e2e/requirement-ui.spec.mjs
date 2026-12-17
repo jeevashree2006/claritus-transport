@@ -18,9 +18,10 @@ test('wrong password is refused on the sign-in page', async ({ page }) => {
   await expect(page.getByText('Username or password is wrong.')).toBeVisible();
 });
 
-test('a requirement created through the API shows with the AI agent and its WhatsApp buttons', async ({ page, request }) => {
+test('a requirement created through the API shows the AI agent card but not the WhatsApp message log', async ({ page, request }) => {
   const headers = await authHeaders(request);
   const ref = await createRequirement(request, headers);
+  // the agent still does its work in the background (the enquiry goes out) ...
   await expect.poll(async () => (await agentView(request, headers, ref)).run?.status, { timeout: 20_000 }).toBe('enquiry_sent');
 
   await signIn(page);
@@ -29,19 +30,9 @@ test('a requirement created through the API shows with the AI agent and its What
   await page.goto('/requirements');
   await expect(page.getByText(ref, { exact: true })).toBeVisible();
 
-  // its page shows the agent in test mode and the messages with their buttons
+  // ... its page shows the AI agent card (status and buttons) but NOT the WhatsApp message log (the chat of what was sent)
   await page.getByText(ref, { exact: true }).click();
   await expect(page.getByRole('heading', { name: new RegExp(`${ref}: Chennai to Bengaluru`) })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'AI agent' })).toBeVisible();
-  await expect(page.getByText('WhatsApp: test mode')).toBeVisible();
-
-  await page.getByText(/WhatsApp messages \(\d+\)/).click();
-  await expect(page.getByLabel('Buttons sent with this message').first()).toBeVisible();
-
-  // tap a button the way the transporter would (test-mode simulator)
-  await page.getByText('Simulate a WhatsApp reply (test mode)').click();
-  const tap = page.getByRole('group', { name: 'Tap a WhatsApp button' }).getByRole('button').first();
-  await expect(tap).toBeVisible();
-  await tap.click();
-  await expect(page.getByText(/WhatsApp messages \(\d+\)/)).not.toHaveText(/WhatsApp messages \(0\)/);
+  await expect(page.getByText(/WhatsApp messages \(\d+\)/)).toHaveCount(0);
 });

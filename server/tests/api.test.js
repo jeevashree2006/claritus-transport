@@ -1,0 +1,101 @@
+/**
+ * Unit/integration tests that need no database: the app is started on a random port with the
+ * database and WhatsApp deliberately unreachable. Run: npm test --prefix server
+ */
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+
+Object.assign(process.env, {
+  DB_HOST: '127.0.0.1',
+  DB_PORT: '1', // nothing listens here, so no test can touch a real database
+  DB_USER: 'test',
+  DB_PASSWORD: 'test',
+  DB_NAME: 'test',
+  JWT_SECRET: 'test-secret-test-secret-test-secret',
+  NODE_ENV: 'test',
+  LOG_LEVEL: 'silent',
+  WHATSAPP_ACCESS_TOKEN: ' ',
+  WHATSAPP_PHONE_NUMBER_ID: ' ',
+  OPENROUTER_API_KEY: ' ',
+  ANTHROPIC_API_KEY: ' ',
+});
+
+let server;
+let base;
+
+before(async () => {
+  const { default: app } = await import('../src/app.js');
+  await new Promise((resolve) => {
+    server = app.listen(0, resolve);
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(() => {
+  server?.close();
+  setTimeout(() => process.exit(0), 100).unref(); // the agent worker's timers would keep the process open
+});
+
+const post = (path, body) =>
+  fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+describe('API basics', () => {
+  test('unknown route returns the standard error shape', async () => {
+    const res = await fetch(`${base}/api/nope`);
+    assert.equal(res.status, 404);
+    const body = await res.json();
+    assert.equal(body.success, false);
+    assert.match(body.message, /Route not found/);
+  });
+
+  test('protected routes refuse requests without a token', async () => {
+    for (const path of ['/api/requirements', '/api/transporters', '/api/settings', '/api/audit-logs', '/api/dashboard']) {
+      const res = await fetch(base + path);
+      assert.equal(res.status, 401, path);
+    }
+  });
+
+  test('a bad token is refused', async () => {
+    const res = await fetch(`${base}/api/requirements`, { headers: { Authorization: 'Bearer not-a-real-token' } });
+    assert.equal(res.status, 401);
+  });
+
+  test('malformed JSON gets a clean 400', async () => {
+    const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{oops' });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).success, false);
+  });
+
+  test('security headers are set and the framework is not advertised', async () => {
+    const res = await fetch(`${base}/api/nope`);
+    assert.equal(res.headers.get('x-powered-by'), null);
+    assert.ok(res.headers.get('x-content-type-options'));
+  });
+});
+
+describe('WhatsApp webhook', () => {
+  test('refuses a verification call with the wrong token', async () => {
+    const res = await fetch(`${base}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1`);
+    assert.equal(res.status, 403);
+  });
+
+  test('refuses a message with no valid signature', async () => {
+    const res = await post('/api/whatsapp/webhook', { entry: [] });
+    assert.equal(res.status, 401);
+  });
+});
+
+describe('sign-in', () => {
+  test('requires username and password', async () => {
+    const res = await post('/api/auth/login', {});
+    assert.equal(res.status, 400);
+  });
+
+  test('is rate limited after 10 failed attempts', async () => {
+    // (runs last in this file: the limit is per IP and these 400s count as failures)
+    let last;
+    for (let i = 0; i < 12; i += 1) last = await post('/api/auth/login', { username: '', password: '' });
+    assert.equal(last.status, 429);
+    assert.match((await last.json()).message, /Too many failed sign-in attempts/);
+  });
+});

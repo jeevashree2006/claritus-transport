@@ -12,6 +12,7 @@
  * When you start reading a setting, set its `usedBy` in settings.definitions.js so the
  * page stops showing "Stored – not used yet".
  */
+import { logger } from '../../utils/logger.js';
 import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import { recordAudit } from '../audit-logs/audit-logs.service.js';
@@ -120,7 +121,7 @@ async function lastChanges() {
       rows.map((r) => [r.section, { by: r.user_name || 'Unknown user', at: r.created_at, action: r.action }])
     );
   } catch (error) {
-    console.error('[settings] Could not read last changes from the audit log:', error.message);
+    logger.error('[settings] Could not read last changes from the audit log:', error.message);
     return new Map();
   }
 }

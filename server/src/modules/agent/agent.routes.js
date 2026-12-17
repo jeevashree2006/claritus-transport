@@ -8,6 +8,7 @@
  *
  * Webhook URL to enter in Meta's dashboard: https://<server>/api/whatsapp/webhook
  */
+import { logger } from '../../utils/logger.js';
 import express, { Router } from 'express';
 import { ROLES } from '../../config/roles.js';
 import { authenticate, authorize } from '../../middleware/auth.js';
@@ -51,7 +52,7 @@ webhook.post('/webhook', express.raw({ type: '*/*', limit: '2mb' }), async (req,
       for (const s of value.statuses || []) {
         await agent
           .applyStatusUpdate({ id: s.id, status: s.status, error: s.errors?.[0]?.error_data?.details || s.errors?.[0]?.title })
-          .catch((e) => console.error('[agent:webhook] status:', e.message));
+          .catch((e) => logger.error('[agent:webhook] status:', e.message));
       }
       for (const m of value.messages || []) {
         // A photo or document (e.g. the POD): fetch it and attach it to the trip's Delivery step.

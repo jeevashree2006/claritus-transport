@@ -1,7 +1,7 @@
 // Truck types by wheels, and "Other location" (a location not in the list) on the requirement form and the API.
 // A new location is looked up on the map (OpenStreetMap) and its distance is estimated; nobody types a distance.
 import { expect, test } from '@playwright/test';
-import { ADMIN, API, authHeaders } from './helpers.mjs';
+import { ADMIN, API, authHeaders, futureDate } from './helpers.mjs';
 
 const WHEELS = ['8 wheel', '10 wheel', '12 wheel', '14 wheel', '18 wheel'];
 
@@ -16,7 +16,7 @@ test.describe('API: truck types and other locations', () => {
     material: 'Paper scrap',
     quantityTonnes: 9,
     vehicleTypeId: lk.vehicleTypes.find((v) => v.name === '12 wheel').id,
-    loadingDate: '2026-12-20',
+    loadingDate: futureDate(),
   });
 
   test('the truck types are 8, 10, 12, 14 and 18 wheel', async () => {
@@ -96,7 +96,7 @@ test('the form offers wheel types and "Other location" without a distance box', 
   await page.getByLabel('Material').fill('Paper scrap');
   await page.getByLabel('Quantity (tonnes)').fill('9');
   await vehicle.selectOption({ label: '14 wheel (up to 30 t)' });
-  await page.getByLabel('Loading date').fill('2026-12-21');
+  await page.getByLabel('Loading date').fill(futureDate(4));
   await page.getByRole('button', { name: 'Create requirement' }).click();
   await expect(page.getByRole('heading', { name: /REQ-\d+: Sriperumbudur to Coimbatore/ })).toBeVisible();
 });

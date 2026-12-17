@@ -17,6 +17,9 @@ const toId = (v) => {
 
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 
+/** Today's date in India (yyyy-mm-dd): loading dates are planned in local time, whatever the server's clock zone. */
+const todayInIndia = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+
 function isRealDate(s) {
   if (!DATE_RE.test(s)) return false;
   const d = new Date(`${s}T00:00:00Z`);
@@ -65,6 +68,7 @@ function validateCreate(body = {}) {
   if (!value.vehicleTypeId) errors.vehicleTypeId = 'Choose a vehicle type';
   if (!value.loadingDate) errors.loadingDate = 'Choose the loading date';
   else if (!isRealDate(value.loadingDate)) errors.loadingDate = 'Enter a valid date';
+  else if (value.loadingDate < todayInIndia()) errors.loadingDate = 'The loading date can’t be in the past';
   if (value.deliveryDate) {
     if (!isRealDate(value.deliveryDate)) errors.deliveryDate = 'Enter a valid date';
     else if (value.loadingDate && value.deliveryDate < value.loadingDate) {

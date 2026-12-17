@@ -1,3 +1,4 @@
+import { logger } from '../../utils/logger.js';
 import { Router } from 'express';
 import { testConnection } from '../../config/db.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -16,7 +17,7 @@ router.get(
         data: { api: 'up', database: 'connected', time: new Date().toISOString() },
       });
     } catch (error) {
-      console.error('[health] Database check failed:', error.message);
+      logger.error('[health] Database check failed:', error.message);
       return sendError(res, {
         status: 503,
         message: 'API is up but the database is not reachable.',

@@ -10,6 +10,7 @@
  * Pool size: PASSWORD_WORKERS in server/.env, default = CPU cores - 1, at most 8. If a worker can't be
  * started or crashes, the check falls back to bcryptjs on the main thread, so sign-in never breaks.
  */
+import { logger } from './logger.js';
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
 import bcrypt from 'bcryptjs';
@@ -49,10 +50,10 @@ function spawn() {
     }
     restarts += 1;
     if (restarts > MAX_RESTARTS) {
-      if (restarts === MAX_RESTARTS + 1) console.warn(`[auth] Password workers keep stopping (${error?.message || error}); checking on the main thread.`);
+      if (restarts === MAX_RESTARTS + 1) logger.warn(`[auth] Password workers keep stopping (${error?.message || error}); checking on the main thread.`);
       return;
     }
-    console.warn(`[auth] Password worker stopped (${error?.message || error}); starting a new one.`);
+    logger.warn(`[auth] Password worker stopped (${error?.message || error}); starting a new one.`);
     try {
       workers.push(spawn());
     } catch {
@@ -69,7 +70,7 @@ function start() {
   try {
     for (let i = 0; i < SIZE; i++) workers.push(spawn());
   } catch (error) {
-    console.warn(`[auth] Password workers could not start (${error.message}); checking on the main thread.`);
+    logger.warn(`[auth] Password workers could not start (${error.message}); checking on the main thread.`);
   }
 }
 
