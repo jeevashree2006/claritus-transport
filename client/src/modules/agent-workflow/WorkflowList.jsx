@@ -11,6 +11,7 @@ import { agentWorkflowService } from './agentWorkflowService';
 const FILTERS = [
   { key: 'open', label: 'In progress' },
   { key: 'closed', label: 'Closed' },
+  { key: 'cancelled', label: 'Cancelled' },
   { key: 'all', label: 'All' },
 ];
 
@@ -43,8 +44,8 @@ const COLUMNS = [
     key: 'stage',
     header: 'Step',
     render: (r) => (
-      <Badge tone={r.status === 'open' ? 'info' : 'success'}>
-        {r.status === 'open' ? `${r.stage}. ${r.stageLabel}` : 'Closed'}
+      <Badge tone={r.status === 'open' ? 'info' : r.status === 'cancelled' ? 'neutral' : 'success'}>
+        {r.status === 'open' ? `${r.stage}. ${r.stageLabel}` : r.status === 'cancelled' ? `Cancelled at ${r.stage}. ${r.stageLabel}` : 'Closed'}
       </Badge>
     ),
   },

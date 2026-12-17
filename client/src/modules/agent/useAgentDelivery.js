@@ -15,7 +15,7 @@ export function podInfo(view) {
     uploaded: docs.length > 0,
     verified: Boolean(verified),
     podNumber: String(extracted.document_number || '').toUpperCase().slice(0, 40),
-    damageRemarks: String(extracted.damage_remarks || '').slice(0, 300),
+    damageRemarks: String(extracted.damage_remarks || '').slice(0, 250),
   };
 }
 

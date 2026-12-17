@@ -21,7 +21,7 @@ const EXPORT_COLUMNS = [
   { header: 'Quantity (t)', value: (r) => r.quantityTonnes, type: 'number' },
   { header: 'Vehicle', value: (r) => r.vehicleType?.name },
   { header: 'Loading date', value: (r) => r.loadingDate, type: 'date' },
-  { header: 'Delivery date', value: (r) => r.deliveryDate, type: 'date' },
+  { header: 'Expected delivery date', value: (r) => r.deliveryDate, type: 'date' },
   { header: 'Stage', value: (r) => stageBadge(r).label },
   { header: 'Coordinator', value: (r) => r.coordinator },
   { header: 'Created by', value: (r) => r.createdBy },
@@ -30,7 +30,7 @@ const EXPORT_COLUMNS = [
   { header: 'Last update at', value: (r) => r.lastUpdate?.at, type: 'datetime' },
 ];
 
-export default function RequirementsExportButton({ items = [], filter = 'all' }) {
+export default function RequirementsExportButton({ items = [], filter = 'all', disabled = false }) {
   const exportList = () =>
     downloadExcel(`requirements-${FILTER_NAMES[filter] || 'all'}-${fileDate()}.xlsx`, EXPORT_COLUMNS, items, {
       sheetName: 'Requirements',
@@ -43,7 +43,7 @@ export default function RequirementsExportButton({ items = [], filter = 'all' })
       size="sm"
       icon={Download}
       onClick={exportList}
-      disabled={!items.length}
+      disabled={disabled || !items.length}
     >
       Export
     </Button>

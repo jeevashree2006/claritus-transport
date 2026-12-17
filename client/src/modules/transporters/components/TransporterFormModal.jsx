@@ -12,8 +12,9 @@ import { getErrorMessage } from '../../../services/api';
 import { getFieldErrors, transportersService } from '../services/transportersService';
 
 function initialValues(t) {
-  // While a bank change is waiting (or was rejected), edit those values; otherwise the live ones.
-  const bank = t?.bank?.pending || t?.bank?.live || {};
+  // While a bank change is waiting, edit those values; otherwise the live (approved) ones.
+  // Rejected details are never pre-filled, so saving a contact change can't re-submit them.
+  const bank = (t?.bank?.status === 'pending' && t?.bank?.pending) || t?.bank?.live || {};
   return {
     name: t?.name || '',
     contactPerson: t?.contactPerson || '',
@@ -31,7 +32,8 @@ function initialValues(t) {
 
 export default function TransporterFormModal({ transporter, onClose, onSaved }) {
   const isEdit = Boolean(transporter);
-  const [values, setValues] = useState(() => initialValues(transporter));
+  const [initial] = useState(() => initialValues(transporter));
+  const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -56,6 +58,10 @@ export default function TransporterFormModal({ transporter, onClose, onSaved }) 
     event.preventDefault();
     setSaving(true);
     setFormError('');
+    const bankFields = ['accountHolder', 'bankName', 'accountNumber', 'ifsc'];
+    // When editing, bank details are sent only if one of them was changed in this form
+    // (otherwise a contact-only edit would re-submit them for approval).
+    const bankEdited = !isEdit || bankFields.some((k) => values[k] !== initial[k]);
     const payload = {
       name: values.name,
       contactPerson: values.contactPerson,
@@ -64,12 +70,14 @@ export default function TransporterFormModal({ transporter, onClose, onSaved }) 
       city: values.city,
       address: values.address,
       regularRoutes: values.regularRoutes,
-      bank: {
-        accountHolder: values.accountHolder,
-        bankName: values.bankName,
-        accountNumber: values.accountNumber,
-        ifsc: values.ifsc,
-      },
+      bank: bankEdited
+        ? {
+            accountHolder: values.accountHolder,
+            bankName: values.bankName,
+            accountNumber: values.accountNumber,
+            ifsc: values.ifsc,
+          }
+        : { accountHolder: '', bankName: '', accountNumber: '', ifsc: '' },
     };
     try {
       const result = isEdit

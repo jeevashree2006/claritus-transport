@@ -133,7 +133,7 @@ test.describe('Other screens', () => {
 
   test('dashboard period filter changes without an error', async ({ page }) => {
     await signIn(page);
-    await page.getByRole('combobox').first().selectOption('all');
+    await page.locator('main select').first().selectOption('all');
     await expect(page.getByRole('heading', { name: 'Requirements' }).first()).toBeVisible();
   });
 });

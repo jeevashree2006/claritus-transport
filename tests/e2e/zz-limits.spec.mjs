@@ -5,8 +5,8 @@ import { ADMIN, API, login } from './helpers.mjs';
 
 test.skip(!process.env.E2E_RATE_LIMIT, 'set E2E_RATE_LIMIT=1 to run (it locks sign-in for 15 minutes)');
 
-test('login lockout after 10 wrong passwords', async ({ request }) => {
-  const LIMIT = Number(process.env.E2E_LOGIN_LIMIT) || 10; // the API's LOGIN_RATE_LIMIT, default 10
+test('login lockout after 5 wrong passwords', async ({ request }) => {
+  const LIMIT = Number(process.env.E2E_LOGIN_LIMIT) || 5; // the API's LOGIN_RATE_LIMIT, default 5
   for (let i = 0; i < LIMIT; i++) expect((await login(request, { username: ADMIN.username, password: `wrong-${i}` })).status()).toBe(401);
   const locked = await login(request, { username: ADMIN.username, password: 'wrong-final' });
   expect(locked.status()).toBe(429);

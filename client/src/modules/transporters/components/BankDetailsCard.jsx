@@ -44,7 +44,7 @@ export default function BankDetailsCard({ transporter, onChanged }) {
     setBusy('approve');
     setError('');
     try {
-      const { transporter: updated, message } = await transportersService.approveBank(transporter.code);
+      const { transporter: updated, message } = await transportersService.approveBank(transporter.code, bank.requestedAt || null);
       onChanged(updated, message);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -58,7 +58,7 @@ export default function BankDetailsCard({ transporter, onChanged }) {
     setBusy('reject');
     setNoteError('');
     try {
-      const { transporter: updated, message } = await transportersService.rejectBank(transporter.code, note);
+      const { transporter: updated, message } = await transportersService.rejectBank(transporter.code, note, bank.requestedAt || null);
       setRejecting(false);
       onChanged(updated, message);
     } catch (err) {

@@ -38,6 +38,7 @@ export default function AuditLogsPage() {
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [exportWarning, setExportWarning] = useState('');
   const [selected, setSelected] = useState(null);
 
   useEffect(() => {
@@ -78,8 +79,9 @@ export default function AuditLogsPage() {
   const exportExcel = async () => {
     setExporting(true);
     setExportError('');
+    setExportWarning('');
     try {
-      await downloadAuditLogExcel(toQuery(applied));
+      setExportWarning(await downloadAuditLogExcel(toQuery(applied)));
     } catch (err) {
       setExportError(getErrorMessage(err, "Couldn't export the audit log. Try again."));
     } finally {
@@ -109,14 +111,15 @@ export default function AuditLogsPage() {
       />
 
       {exportError && <Alert tone="danger">{exportError}</Alert>}
+      {exportWarning && <Alert tone="warning">{exportWarning}</Alert>}
 
       <Alert tone="info" title="What is audited server-side">
         Sign-ins (successful and failed), transporters (create, edit, activate or deactivate, bank details submitted,
         approved or rejected, with previous and new values; account numbers are masked), every requirement stage from
         the requirement history (created, enquiry, quotations, rate approval, booking, trip milestones, POD and
         payment), settings saves and resets (with previous and new values), and Excel exports of this log. Requirement
-        history records what happened but not field-level previous values. AI agents are not audited yet; they will
-        appear here once that module saves to the server.
+        history records what happened but not field-level previous values. Steps the AI agent takes on its own
+        (WhatsApp enquiries, quotes, reminders, vehicle details and POD checks) are listed with the user "AI agent".
       </Alert>
 
       <AuditFilters draft={draft} options={options} onChange={setDraft} onApply={apply} />

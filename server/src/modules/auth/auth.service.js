@@ -78,3 +78,11 @@ export async function getUserById(id) {
 
   return toPublicUser(row);
 }
+
+/** The stored username when an account by that name exists (for the failed sign-in log), else null. */
+export async function knownUsername(username) {
+  const normalized = String(username || '').trim().toLowerCase().slice(0, 150);
+  if (!normalized) return null;
+  const [[row]] = await pool.query('SELECT username FROM users WHERE username = ? LIMIT 1', [normalized]);
+  return row ? row.username : null;
+}

@@ -222,6 +222,7 @@ export const SETTINGS = Object.freeze([
     frd: 'FR-AG (WhatsApp chat)',
     usedBy: 'AI agent: WhatsApp replies to questions and “Call me”',
     type: 'text',
+    format: 'mobile', // checked: a 10-digit Indian mobile, optionally with +91 / 91 / 0 in front
     maxLength: 20,
     allowEmpty: true,
     default: '',

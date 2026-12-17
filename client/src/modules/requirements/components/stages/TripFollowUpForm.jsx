@@ -64,7 +64,7 @@ export default function TripFollowUpForm({ requirement, onSaved }) {
         label="Note for the next milestone (optional)"
         icon={MessageSquare}
         placeholder="Delayed at check post for 1 hour"
-        maxLength={300}
+        maxLength={250}
         value={note}
         onChange={(e) => setNote(e.target.value)}
         disabled={submitting}

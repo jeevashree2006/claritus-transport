@@ -28,7 +28,14 @@ function throttled(fn) {
     return fn();
   });
   queue = run.catch(() => {});
-  return run;
+  // Don't wait forever behind a long queue: give up after 20 s (the queued lookup still runs, and
+  // geocodePlace caches its result inside fn, so a retry finds it).
+  let timer;
+  const giveUp = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new AppError('The map service is busy. Try again in a minute.', 503)), 20000);
+    timer.unref?.();
+  });
+  return Promise.race([run, giveUp]).finally(() => clearTimeout(timer));
 }
 
 export async function geocodePlace(name) {
@@ -38,21 +45,25 @@ export async function geocodePlace(name) {
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
 
   const params = new URLSearchParams({ q: String(name).trim(), format: 'json', limit: '1', countrycodes: 'in', addressdetails: '1' });
-  let rows;
   try {
-    rows = await throttled(async () => {
+    return await throttled(async () => {
       const res = await fetch(`${URL_BASE}?${params}`, {
         headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'en' },
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      const value = toPlace(await res.json(), name);
+      cache.set(key, { at: Date.now(), value }); // cached even when the caller already gave up waiting
+      return value;
     });
   } catch (error) {
     logger.warn(`[geocode] "${name}": ${error.message}`);
+    if (error instanceof AppError) throw error; // "busy" (queue timeout)
     throw new AppError('The map service could not be reached to find this location. Try again in a moment.', 503);
   }
+}
 
+function toPlace(rows, name) {
   const top = Array.isArray(rows) ? rows[0] : null;
   const value = top
     ? {
@@ -68,6 +79,5 @@ export async function geocodePlace(name) {
           .join(', '),
       }
     : null;
-  cache.set(key, { at: Date.now(), value });
   return value;
 }

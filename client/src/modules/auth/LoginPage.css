@@ -1,77 +1,37 @@
+/* Sign-in screen: one full-page animated scene (LoginScene.jsx) behind the brand text (left) and the form card (right). */
 .login {
+  --login-top: clamp(112px, 17vh, 160px); /* room for the logo and the route line */
+  --login-bottom: clamp(150px, 29vh, 280px); /* room for the city and the road */
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   min-height: 100vh;
-}
-
-/* ---- Brand panel -------------------------------------------------------- */
-.login__brand {
-  position: relative;
-  isolation: isolate; /* keeps the background layers (z-index -1) inside this panel */
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: var(--space-6);
-  padding: var(--space-10) var(--space-12);
-  background: var(--color-secondary);
+  background: #070b14;
   color: var(--color-on-secondary);
 }
 
-/* Photo: slow drift and zoom (Ken Burns). */
-.login__scene {
-  position: absolute;
-  inset: -6%;
-  z-index: -3;
-  background: url('/brand/login-hero.jpg') 48% 40% / cover no-repeat;
-  animation: login-drift 28s ease-in-out infinite alternate;
-  will-change: transform;
+/* ---- Brand text (left) --------------------------------------------------- */
+.login__brand {
+  --login-pad-x: var(--space-12);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  justify-content: center;
+  padding: var(--login-top) var(--login-pad-x) var(--login-bottom);
 }
 
-/* Soft light sweeping across the sky. */
-.login__sheen {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background: linear-gradient(
-    115deg,
-    transparent 30%,
-    color-mix(in srgb, var(--color-on-secondary) 14%, transparent) 50%,
-    transparent 70%
-  );
-  background-size: 250% 100%;
-  animation: login-sheen 9s ease-in-out infinite;
-}
-
-/* Navy overlay in the app's theme colour: dark behind the logo and the text, lighter in the
-   middle so the recycling symbol stays visible. */
-.login__overlay {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-secondary) 96%, transparent) 0%,
-    color-mix(in srgb, var(--color-secondary) 90%, transparent) 18%,
-    color-mix(in srgb, var(--color-secondary) 30%, transparent) 30%,
-    color-mix(in srgb, var(--color-secondary) 12%, transparent) 42%,
-    color-mix(in srgb, var(--color-secondary) 70%, transparent) 62%,
-    color-mix(in srgb, var(--color-secondary) 96%, transparent) 82%
-  );
-}
-
-/* No animation on the logo: an animated transform/opacity would give it its own layer,
-   and its black background could then no longer blend into the panel.
-   Large enough that "RECYCLERS" and "WASTE MANAGEMENT COMPANY" are readable; the size
-   follows the panel width (the panel is 5/11 of the screen). */
 .login__logo {
+  position: absolute;
+  top: var(--space-8);
+  left: var(--login-pad-x);
   --logo-height: clamp(64px, 7.5vw, 108px);
 }
 
-/* Text sits at the bottom so the recycling symbol stays visible in the middle. */
 .login__pitch {
   max-width: 480px;
-  margin-top: auto;
 }
 
 .login__eyebrow {
@@ -80,7 +40,7 @@
   padding: var(--space-1) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--color-on-secondary) 35%, transparent);
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-secondary) 45%, transparent);
+  background: color-mix(in srgb, #070b14 45%, transparent);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.08em;
@@ -94,7 +54,7 @@
   font-weight: var(--font-weight-bold);
   line-height: 1.2;
   color: var(--color-on-secondary);
-  text-shadow: 0 2px 12px color-mix(in srgb, var(--color-secondary) 60%, transparent);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
   animation: login-rise 0.8s 0.3s ease-out both;
 }
 
@@ -103,138 +63,289 @@
   font-size: var(--font-size-lg);
   line-height: var(--line-height-base);
   color: var(--color-on-secondary);
-  opacity: 0.88;
+  opacity: 0.9;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
   animation: login-rise 0.8s 0.45s ease-out both;
 }
 
 .login__footnote {
+  margin-top: var(--space-2);
   font-size: var(--font-size-xs);
-  color: var(--color-on-secondary-muted);
-}
-
-@keyframes login-drift {
-  from {
-    transform: scale(1) translate3d(0, 0, 0);
-  }
-  to {
-    transform: scale(1.12) translate3d(-2.5%, -2%, 0);
-  }
-}
-
-@keyframes login-sheen {
-  0% {
-    background-position: 120% 0;
-  }
-  60%,
-  100% {
-    background-position: -120% 0;
-  }
+  color: color-mix(in srgb, var(--color-on-secondary) 80%, transparent);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
 }
 
 @keyframes login-rise {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
 }
 
-/* Respect "reduce motion": keep the image, drop the movement. */
-@media (prefers-reduced-motion: reduce) {
-  .login__scene,
-  .login__sheen,
-  .login__eyebrow,
-  .login__headline,
-  .login__tagline {
-    animation: none;
-  }
-  .login__sheen {
-    display: none;
-  }
-}
-
-/* ---- Form panel --------------------------------------------------------- */
+/* ---- Form card (right) --------------------------------------------------- */
 .login__panel {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-10) var(--space-6);
-  background: var(--color-surface);
+  padding: var(--login-top) var(--space-6) var(--login-bottom);
 }
 
 .login__card {
   width: 100%;
-  max-width: 380px;
+  max-width: 400px;
+  padding: var(--space-8);
+  border-radius: 18px;
+  /* glass in the sky's blues, so the card belongs to the scene */
+  background: linear-gradient(155deg, rgba(30, 64, 118, 0.62) 0%, rgba(12, 28, 60, 0.7) 55%, rgba(22, 40, 78, 0.66) 100%);
+  -webkit-backdrop-filter: blur(16px) saturate(125%);
+  backdrop-filter: blur(16px) saturate(125%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+  box-shadow: 0 30px 80px rgba(2, 8, 22, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  animation: login-rise 0.8s 0.25s ease-out both;
 }
 
-.login__header {
-  margin-bottom: var(--space-6);
+.login__header { margin-bottom: var(--space-6); }
+.login__title { font-size: var(--font-size-2xl); font-weight: var(--font-weight-bold); color: #fff; }
+.login__subtitle { margin-top: var(--space-1); color: rgba(255, 255, 255, 0.72); }
+
+/* the shared form fields, restyled for the glass card */
+.login__card .field__label { color: rgba(255, 255, 255, 0.9); }
+.login__card .input__control {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+.login__card .input__control::placeholder { color: rgba(255, 255, 255, 0.5); opacity: 1; }
+.login__card .input__control:hover { border-color: rgba(255, 255, 255, 0.5); }
+.login__card .input__control:focus {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(64, 141, 251, 0.35);
+}
+.login__card .input__icon { color: rgba(255, 255, 255, 0.7); }
+.login__card .field__error { color: #ffb4b4; }
+/* browsers paint saved-password fields white: keep them on the glass */
+.login__card .input__control:-webkit-autofill {
+  -webkit-text-fill-color: #fff;
+  box-shadow: 0 0 0 100px rgba(18, 38, 80, 0.95) inset;
+}
+.login__form { display: flex; flex-direction: column; gap: var(--space-4); }
+.login__form .btn { margin-top: var(--space-2); }
+
+/* ======================= Animated scene (LoginScene.jsx) ======================= */
+.login-scene {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
 }
 
-.login__title {
-  font-size: var(--font-size-2xl);
-  font-weight: var(--font-weight-bold);
+/* Dusk sky: nearly black at the top (the logo's black box blends in), deep blue, then a warm horizon. */
+.login-sky {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #070b14 0%, #0d1e3d 30%, #1b4a78 62%, #d98a58 96%);
+}
+.login-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 55% 38% at 72% 82%, rgba(255, 170, 90, 0.4), transparent 70%);
 }
 
-.login__subtitle {
-  margin-top: var(--space-1);
-  color: var(--color-text-muted);
+.login-star {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff;
+  animation: login-twinkle 3.6s ease-in-out infinite;
 }
 
-.login__form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+.login-emblem {
+  position: absolute;
+  right: 6%;
+  top: 6%;
+  width: clamp(200px, 26vw, 400px);
+  color: #fff;
+  opacity: 0.09;
+  animation: login-turn 70s linear infinite;
 }
 
-.login__form .btn {
-  margin-top: var(--space-2);
+.login-route {
+  position: absolute;
+  left: 42%;
+  top: 1.5%;
+  width: min(46vw, 600px);
+  height: auto;
+  overflow: visible;
+}
+.login-route__path {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 2;
+  stroke-dasharray: 3 9;
+  stroke-linecap: round;
+  animation: login-flow 2.4s linear infinite;
+}
+.login-route__dot { fill: #fff; opacity: 0.9; }
+.login-route__label { fill: #fff; font-size: 10px; letter-spacing: 0.18em; opacity: 0.75; }
+.login-route__pulse { fill: #f59e0b; filter: drop-shadow(0 0 7px #f59e0b); }
+
+.login-cloud {
+  position: absolute;
+  left: -30%;
+  width: 280px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  filter: blur(16px);
+  animation: login-cloud 90s linear infinite;
+}
+.login-cloud--a { top: 14%; }
+.login-cloud--b { top: 34%; width: 360px; animation-duration: 130s; animation-delay: -50s; opacity: 0.8; }
+.login-cloud--c { top: 8%; width: 220px; animation-duration: 110s; animation-delay: -85s; }
+
+/* City and recycling plant (bottom of the sky, above the road) */
+.login-city {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 96px;
+  width: 100%;
+  height: clamp(150px, 24vh, 260px);
+}
+.login-city__block { fill: #0a1630; }
+.login-city__window { fill: #ffd98a; opacity: 0.2; animation: login-window 5s ease-in-out infinite alternate; }
+.login-city__hill { fill: #071022; }
+.login-plant rect { fill: #0e1d3a; }
+.login-puff {
+  fill: rgba(255, 255, 255, 0.4);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: login-puff 7s ease-out infinite;
+  opacity: 0;
 }
 
-/* ---- Tablet: narrower brand panel --------------------------------------- */
+/* Road: two lanes, trucks going both ways */
+.login-road {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 150px;
+}
+.login-road__asphalt {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 96px;
+  background: linear-gradient(180deg, #0c121f, #05080f);
+  border-top: 3px solid rgba(255, 255, 255, 0.18);
+}
+.login-road__lane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 44px;
+  height: 3px;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.6) 0 26px, transparent 26px 52px);
+  animation: login-lane 1s linear infinite;
+}
+
+.login-truck {
+  position: absolute;
+  left: -30%;
+  width: clamp(190px, 21vw, 330px);
+  height: auto;
+  animation: login-drive 18s linear infinite, login-bob 0.5s ease-in-out infinite alternate;
+}
+/* upper lane, going right */
+.login-truck--a { bottom: 54px; }
+.login-truck--b { bottom: 54px; animation-duration: 26s, 0.6s; animation-delay: -13s, 0s; width: clamp(160px, 18vw, 280px); }
+/* lower lane, coming back (turned around) */
+.login-truck--c { bottom: 6px; scale: -1 1; animation-name: login-drive-back, login-bob; animation-duration: 22s, 0.55s; animation-delay: -6s, 0s; }
+
+.login-truck__shadow { fill: rgba(0, 0, 0, 0.5); }
+.login-truck__brand { font-size: 17px; font-weight: 800; letter-spacing: 0.14em; fill: #1f2a44; font-family: inherit; }
+.login-truck__sub { font-size: 4.6px; font-weight: 600; letter-spacing: 0.12em; fill: #52607a; font-family: inherit; }
+.login-truck__chassis { fill: #1b2233; }
+.login-truck__roof { fill: #c97a0a; }
+.login-truck__cab { fill: url(#lt-cab-a); }
+.login-truck--c .login-truck__brand,
+.login-truck--c .login-truck__sub { transform: scale(-1, 1); transform-box: fill-box; transform-origin: center; } /* the truck is turned around: keep the lettering readable */
+.login-truck--b .login-truck__cab { fill: url(#lt-cab-b); }
+.login-truck--b .login-truck__roof { fill: #1d4ed8; }
+.login-truck__tyre { fill: #0f1623; }
+.login-truck__rim { fill: #c7ced9; }
+.login-truck__hub { fill: #6b7280; }
+.login-truck__spoke { stroke: #6b7280; stroke-width: 1.2; }
+.login-truck__wheel { transform-box: view-box; animation: login-spin 0.6s linear infinite; }
+
+@keyframes login-drive { from { left: -30%; } to { left: 105%; } }
+@keyframes login-drive-back { from { left: 105%; } to { left: -30%; } }
+@keyframes login-bob { from { translate: 0 0; } to { translate: 0 -1.5px; } }
+@keyframes login-spin { to { transform: rotate(360deg); } }
+@keyframes login-lane { to { background-position: -52px 0; } }
+@keyframes login-flow { to { stroke-dashoffset: -24; } }
+@keyframes login-turn { to { transform: rotate(360deg); } }
+@keyframes login-cloud { from { left: -30%; } to { left: 110%; } }
+@keyframes login-twinkle { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.9; } }
+@keyframes login-window { to { opacity: 0.85; } }
+@keyframes login-puff {
+  0% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+  15% { opacity: 0.5; }
+  100% { transform: translate(38px, -110px) scale(2.6); opacity: 0; }
+}
+
+/* Respect "reduce motion": the scene stays, nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .login-star,
+  .login-emblem,
+  .login-route__path,
+  .login-cloud,
+  .login-city__window,
+  .login-puff,
+  .login-road__lane,
+  .login-truck,
+  .login-truck__wheel,
+  .login__eyebrow,
+  .login__headline,
+  .login__tagline,
+  .login__card {
+    animation: none;
+  }
+  .login-route__pulse { display: none; }
+  .login-truck--a { left: 12%; }
+  .login-truck--b { left: 58%; }
+  .login-truck--c { left: 38%; }
+  .login-cloud--a { left: 20%; }
+  .login-cloud--b { left: 55%; }
+  .login-cloud--c { left: 5%; }
+}
+
+/* ---- Tablet --------------------------------------------------------------- */
 @media (max-width: 1023px) {
-  .login__brand {
-    padding: var(--space-8);
-  }
-  .login__headline {
-    font-size: var(--font-size-3xl);
-  }
+  .login__brand { --login-pad-x: var(--space-8); padding-left: var(--space-8); padding-right: var(--space-8); }
+  .login__headline { font-size: var(--font-size-3xl); }
 }
 
-/* ---- Mobile: brand panel stacks above the form -------------------------- */
+/* ---- Mobile: brand text stacks above the form ---------------------------- */
 @media (max-width: 767px) {
-  .login {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
-  }
-
+  .login { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .login__brand {
+    --login-pad-x: var(--space-5);
     gap: var(--space-5);
-    padding: var(--space-6) var(--space-5);
+    justify-content: flex-start;
+    padding: var(--space-6) var(--space-5) var(--space-4);
   }
-
-  .login__logo {
-    --logo-height: 56px;
-  }
-
-  .login__headline {
-    font-size: var(--font-size-xl);
-  }
-
-  .login__tagline {
-    margin-top: var(--space-2);
-    font-size: var(--font-size-sm);
-  }
-
-  .login__footnote {
-    display: none;
-  }
-
-  .login__panel {
-    align-items: flex-start;
-    padding: var(--space-8) var(--space-5);
-  }
+  .login__logo { position: static; --logo-height: 56px; }
+  .login__headline { font-size: var(--font-size-xl); }
+  .login__tagline { margin-top: var(--space-2); font-size: var(--font-size-sm); }
+  .login__footnote { display: none; }
+  .login__panel { align-items: flex-start; padding: var(--space-4) var(--space-5) 190px; }
+  .login__card { padding: var(--space-6); }
+  .login-route { left: 8%; top: 2%; width: 84vw; opacity: 0.8; }
+  .login-emblem { top: 40%; }
 }

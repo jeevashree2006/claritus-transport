@@ -21,14 +21,21 @@ function niceMax(value) {
 
 const dayOf = (from) => new Date(from).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
-/** Month for long periods, day for weeks; for a few days, the hour (with the day where it changes). */
-function sliceLabel(from, spanDays, prevFrom) {
-  const d = new Date(from);
-  if (spanDays > 62) return d.toLocaleDateString('en-IN', { month: 'short' });
-  if (spanDays > 8) return dayOf(from);
-  const newDay = !prevFrom || dayOf(prevFrom) !== dayOf(from);
-  return newDay ? dayOf(from) : d.toLocaleTimeString('en-IN', { hour: 'numeric', hour12: true });
+const timeOf = (from) => new Date(from).toLocaleTimeString('en-IN', { hour: 'numeric', hour12: true });
+
+/**
+ * Label for one slice: month for long periods, day for a few weeks. For a week or less the slices
+ * don't start at midnight, so each shows its date with the time under it ("29 Nov" / "7 pm");
+ * a bare time between two dates read like a broken axis. Within a single day, just the time.
+ */
+function sliceLabel(from, spanDays) {
+  if (spanDays > 62) return { main: new Date(from).toLocaleDateString('en-IN', { month: 'short' }) };
+  if (spanDays > 8) return { main: dayOf(from) };
+  if (spanDays > 1) return { main: dayOf(from), sub: timeOf(from) };
+  return { main: timeOf(from) };
 }
+
+const labelText = (l) => (l.sub ? `${l.main}, ${l.sub}` : l.main);
 
 export default function ActivityChart({ activity = [] }) {
   const totals = SERIES.map((s) => activity.reduce((sum, b) => sum + (b[s.key] || 0), 0));
@@ -56,7 +63,7 @@ export default function ActivityChart({ activity = [] }) {
         className="activity-chart__plot"
         role="img"
         aria-label={activity
-          .map((b, i) => `${sliceLabel(b.from, spanDays, activity[i - 1]?.from)}: ${b.requirements} created, ${b.delivered} delivered`)
+          .map((b, i) => `${labelText(sliceLabel(b.from, spanDays))}: ${b.requirements} created, ${b.delivered} delivered`)
           .join('; ')}
       >
         <div className="activity-chart__axis" aria-hidden="true">
@@ -83,7 +90,15 @@ export default function ActivityChart({ activity = [] }) {
                     />
                   ))}
                 </div>
-                <span className="activity-chart__label">{sliceLabel(b.from, spanDays, activity[i - 1]?.from)}</span>
+                {(() => {
+                  const l = sliceLabel(b.from, spanDays);
+                  return (
+                    <span className="activity-chart__label">
+                      {l.main}
+                      {l.sub && <span className="activity-chart__label-sub">{l.sub}</span>}
+                    </span>
+                  );
+                })()}
               </div>
             ))}
           </div>

@@ -2,12 +2,14 @@
  * Sign-in screen: brand panel on the left (stacks on top on mobile), form on the right.
  */
 import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Lock, LogIn, User } from 'lucide-react';
 import { Alert, Button, Input, Logo } from '../../components/ui-kit';
 import { getHomePath } from '../../config/roles';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
+import { returnPath } from '../../routes/returnPath';
+import LoginScene from './LoginScene';
 import './LoginPage.css';
 
 function validate({ username, password }) {
@@ -20,6 +22,7 @@ function validate({ username, password }) {
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [values, setValues] = useState({ username: '', password: '' });
   const [errors, setErrors] = useState({});
@@ -49,7 +52,9 @@ export default function LoginPage() {
     setServerError('');
     try {
       const user = await login(values.username.trim(), values.password);
-      navigate(getHomePath(user.role), { replace: true });
+      // Back to the page the user was on (only same-site paths), else the role's home page.
+      // A page the role can't open is sent to the home page by ProtectedRoute.
+      navigate(returnPath(location) || getHomePath(user.role), { replace: true });
     } catch (error) {
       setServerError(getErrorMessage(error));
       setSubmitting(false);
@@ -58,12 +63,8 @@ export default function LoginPage() {
 
   return (
     <div className="login">
+      <LoginScene />
       <aside className="login__brand">
-        {/* Decorative animated background: photo, light sweep and navy overlay for legibility. */}
-        <div className="login__scene" aria-hidden="true" />
-        <div className="login__sheen" aria-hidden="true" />
-        <div className="login__overlay" aria-hidden="true" />
-
         <Logo size="lg" className="login__logo" />
         <div className="login__pitch">
           <p className="login__eyebrow">Transport management platform</p>

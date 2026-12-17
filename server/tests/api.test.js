@@ -91,11 +91,15 @@ describe('sign-in', () => {
     assert.equal(res.status, 400);
   });
 
-  test('is rate limited after 10 failed attempts', async () => {
-    // (runs last in this file: the limit is per IP and these 400s count as failures)
-    let last;
-    for (let i = 0; i < 12; i += 1) last = await post('/api/auth/login', { username: '', password: '' });
-    assert.equal(last.status, 429);
-    assert.match((await last.json()).message, /Too many failed sign-in attempts/);
+  test('locks a username out after 5 wrong passwords, but not other usernames', async () => {
+    const { lockedMinutes, recordFailure, recordSuccess } = await import('../src/utils/loginLimiter.js');
+    const ip = '203.0.113.7';
+    for (let i = 0; i < 4; i += 1) recordFailure(ip, 'lock-test-user');
+    assert.equal(lockedMinutes(ip, 'lock-test-user'), 0);
+    recordFailure(ip, 'lock-test-user');
+    assert.ok(lockedMinutes(ip, 'lock-test-user') > 0);
+    assert.equal(lockedMinutes(ip, 'someone-else'), 0);
+    recordSuccess(ip, 'someone-else');
   });
+
 });

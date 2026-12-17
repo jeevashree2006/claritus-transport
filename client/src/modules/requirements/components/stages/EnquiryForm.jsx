@@ -3,8 +3,9 @@
  * (Sending through WhatsApp comes with the Transportation Agent later.)
  */
 import { useEffect, useState } from 'react';
-import { Send } from 'lucide-react';
-import { Alert, Button, Loader } from '../../../../components/ui-kit';
+import { Link } from 'react-router-dom';
+import { Send, Truck } from 'lucide-react';
+import { Alert, Button, EmptyState, Loader } from '../../../../components/ui-kit';
 import { getErrorMessage } from '../../../../services/api';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
@@ -40,6 +41,17 @@ export default function EnquiryForm({ requirement, onSaved }) {
 
   if (loadError) return <Alert tone="danger">{loadError}</Alert>;
   if (!transporters) return <Loader showLabel label="Loading transporters" />;
+  if (!transporters.length) {
+    return (
+      <EmptyState
+        icon={Truck}
+        title="No active transporters"
+        description="Add a transporter, or mark one active, before sending an enquiry."
+        action={<Link to="/transporters">Go to Transporters</Link>}
+      />
+    );
+  }
+
 
   // Transporters based in the loading city are listed first.
   const sorted = [...transporters].sort(

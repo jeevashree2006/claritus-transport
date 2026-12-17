@@ -66,16 +66,19 @@ export const agentConfig = {
 
   // Quotations are saved automatically (requirement moves to Rate approval) as soon as every
   // transporter has answered, or this many minutes after the enquiry - whichever comes first.
-  quoteWindowMinutes: int('AGENT_QUOTE_WINDOW_MINUTES', 5),
+  quoteWindowMinutes: int('AGENT_QUOTE_WINDOW_MINUTES', 60),
 
   minTransporters: int('AGENT_MIN_TRANSPORTERS', 4),
   maxTransporters: int('AGENT_MAX_TRANSPORTERS', 5),
   // No reply after this many minutes -> reminder; at most `maxReminders` reminders per transporter.
   reminderAfterMinutes: int('AGENT_REMINDER_AFTER_MINUTES', 120),
   // After a rate is approved: no vehicle/driver details after this many minutes -> reminder (same max).
-  tripReminderAfterMinutes: int('AGENT_TRIP_REMINDER_AFTER_MINUTES', 5),
+  tripReminderAfterMinutes: int('AGENT_TRIP_REMINDER_AFTER_MINUTES', 60),
   maxReminders: int('AGENT_MAX_REMINDERS', 2),
   workerIntervalSeconds: Math.max(int('AGENT_WORKER_INTERVAL_SECONDS', 5), 2),
+  // AGENT_WORKER=off: this server never sends WhatsApp or runs the agent's background steps.
+  // For a second copy that shares another server's database: that server's worker does it all.
+  workerEnabled: String(process.env.AGENT_WORKER || 'on').toLowerCase() !== 'off',
 };
 
 export const isWhatsAppTestMode = () => !agentConfig.whatsapp.accessToken || !agentConfig.whatsapp.phoneNumberId;
