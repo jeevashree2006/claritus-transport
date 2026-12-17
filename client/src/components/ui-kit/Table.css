@@ -68,3 +68,129 @@
   text-align: center;
   color: var(--color-text-muted);
 }
+
+/* ---- Sorting, sticky header, row links (all opt-in, see Table.jsx) -------- */
+.table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.table__sort svg {
+  opacity: 0.5;
+}
+.table__sort:hover,
+.table__sort--active {
+  color: var(--color-text);
+}
+.table__sort:hover svg,
+.table__sort--active svg {
+  opacity: 1;
+}
+.table__sort--active svg {
+  color: var(--color-primary);
+}
+.table__sort:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+
+/* The wrapper scrolls (rows only), so the header can stay put. */
+.table-wrap--sticky {
+  max-height: calc(100vh - var(--topbar-height) - 210px);
+  min-height: 240px;
+  overflow-y: auto;
+}
+.table-wrap--sticky .table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-shadow: 0 1px 0 var(--color-border);
+}
+
+.table__link {
+  color: inherit;
+  text-decoration: none;
+}
+.table__link:hover {
+  text-decoration: none;
+}
+.table__link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* ---- Phones: each row is a card (only with mobileCards) ------------------- */
+@media (max-width: 767px) {
+  .table-wrap--cards {
+    max-height: none;
+    min-height: 0;
+    overflow: visible;
+  }
+  .table--cards,
+  .table--cards tbody {
+    display: block;
+    min-width: 0;
+  }
+  .table--cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .table--cards tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-3);
+    margin-bottom: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+  }
+  .table--cards td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+  }
+  .table--cards .table__cell--m-title {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: var(--font-size-md);
+  }
+  .table--cards .table__cell--m-badge {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .table--cards .table__cell--m-meta {
+    grid-column: 1 / -1;
+  }
+  .table--cards .table__cell--m-meta::before {
+    content: attr(data-label) ': ';
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .table--cards .table__cell--m-hide {
+    display: none;
+  }
+  .table--cards .table__empty {
+    grid-column: 1 / -1;
+    padding: var(--space-6) 0;
+    text-align: center;
+  }
+}
