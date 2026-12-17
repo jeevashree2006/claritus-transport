@@ -22,6 +22,7 @@ import transporterRoutes from './modules/transporters/transporters.routes.js';
 const app = express();
 
 app.disable('x-powered-by');
+if (isProduction) app.set('trust proxy', 1); // behind Nginx/Caddy: use the real client IP (rate limiting)
 app.use(helmet());
 app.use(cors({ origin: env.clientUrl }));
 mountAgent(app); // AI agent: WhatsApp webhook (needs the raw body, so before express.json) + background worker
