@@ -89,6 +89,14 @@ test.describe('Requirements screens', () => {
     await expect(page.getByRole('heading', { name: new RegExp(ctx.ref) })).toBeVisible();
   });
 
+  test('/requirements/new opens the create form, not a requirement called "new"', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/requirements/new');
+    await expect(page).toHaveURL(/\/requirements\?new=1/);
+    await expect(page.getByRole('heading', { name: 'New requirement' })).toBeVisible();
+    await expect(page.getByText('Requirement not found')).toHaveCount(0);
+  });
+
   test('a link to a requirement sends a signed-out visitor to sign in first', async ({ page }) => {
     await page.goto('/requirements/REQ-0001');
     await expect(page).toHaveURL(/\/login/);
