@@ -156,7 +156,10 @@ export default function RequirementDetail({ requirementRef, nav }) {
       ) : (
       <div className="req-two-col">
         <div className="req-stack">
-          <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
+          {/* At the Quotations step only the quotation form is shown (AI agent card hidden). */}
+          {r.currentStage !== 3 && (
+            <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
+          )}
           <Card
             title={
               r.status === 'open' && nextStage
