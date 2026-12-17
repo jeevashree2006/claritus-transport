@@ -24,6 +24,7 @@ const STYLE = { text: 0, header: 1, number: 2, money: 3, date: 4, datetime: 5 };
 /* ---------------------------------------------------------------- values */
 
 /** Characters XML 1.0 does not allow (control codes) would corrupt the file. */
+// eslint-disable-next-line no-control-regex -- control codes are exactly what we strip
 const INVALID_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
 
 function xmlEscape(value) {

@@ -1,14 +1,24 @@
 /**
  * Entry point: checks the database connection, then starts listening.
  */
+import './instrument.js';
 import * as Sentry from '@sentry/node';
 import { logger } from './utils/logger.js';
 import app from './app.js';
 import { env } from './config/env.js';
 import { pool, testConnection } from './config/db.js';
 
-// Error tracking is optional: set SENTRY_DSN in server/.env to turn it on.
-if (process.env.SENTRY_DSN) Sentry.init({ dsn: process.env.SENTRY_DSN, environment: process.env.NODE_ENV || 'development' });
+// Errors outside a request (background worker, timers) are logged and reported. A crash is reported, then the process exits so PM2 restarts it.
+process.on('unhandledRejection', (reason) => {
+  logger.error('[process] Unhandled rejection:', reason instanceof Error ? reason : new Error(String(reason)));
+  Sentry.captureException(reason);
+});
+process.on('uncaughtException', async (error) => {
+  logger.error('[process] Uncaught exception:', error);
+  Sentry.captureException(error);
+  await Sentry.flush(2000).catch(() => {});
+  process.exit(1);
+});
 
 async function start() {
   try {

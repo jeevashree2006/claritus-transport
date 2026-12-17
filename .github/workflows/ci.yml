@@ -1,0 +1,109 @@
+# Runs on every pull request and on pushes to main/dev. A red check means: do not merge.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, audit, unit tests, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+      - run: npm ci && npm ci --prefix server && npm ci --prefix client
+      - name: Lint (errors fail the build; complexity warnings are shown)
+        run: npm run lint
+      - name: Dependency audit (high and critical fail the build)
+        run: npm run audit:all
+      - name: Server tests
+        run: npm test
+      - name: Build the web app
+        run: npm run build
+
+  e2e:
+    name: End-to-end tests (WhatsApp test mode)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          MYSQL_DATABASE: claritas_ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-root-password"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      # Test-mode API: nothing is sent to WhatsApp and no AI key is used.
+      PORT: 5001
+      CLIENT_URL: http://localhost:5176
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ci-root-password
+      DB_NAME: claritas_ci
+      JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+      SEED_ADMIN_PASSWORD: Admin@123
+      E2E_API_URL: http://localhost:5001/api
+      E2E_WEB_URL: http://localhost:5176
+      VITE_API_URL: http://localhost:5001/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+      - run: npm ci && npm ci --prefix server && npm ci --prefix client
+      - run: npx playwright install --with-deps chromium
+      - run: npm run db:setup
+      - name: Start the API and the web app
+        run: |
+          (cd server && node src/server.js > ../api.log 2>&1 &)
+          (cd client && npx vite --port 5176 --strictPort > ../web.log 2>&1 &)
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:5001/api/health && curl -sf http://localhost:5176 >/dev/null && exit 0
+            sleep 2
+          done
+          echo "Servers did not start"; cat api.log web.log; exit 1
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            api.log
+            web.log
+          retention-days: 7
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

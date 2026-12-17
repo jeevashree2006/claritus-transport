@@ -10,11 +10,19 @@
     "db:seed": "npm run db:seed --prefix server",
     "db:setup": "npm run db:setup --prefix server",
     "build": "npm run build --prefix client",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "lint": "eslint .",
+    "test": "npm test --prefix server",
+    "audit:all": "npm audit --audit-level=high && npm audit --audit-level=high --prefix server && npm audit --audit-level=high --prefix client"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.65.2",
-    "concurrently": "^9.1.0"
+    "concurrently": "^9.1.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0"
   },
   "engines": {
     "node": ">=18.18"

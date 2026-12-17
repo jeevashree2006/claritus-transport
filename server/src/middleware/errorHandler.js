@@ -12,7 +12,6 @@ export function notFound(req, _res, next) {
   next(new AppError(`Route not found: ${req.method} ${req.originalUrl}`, 404));
 }
 
-// eslint-disable-next-line no-unused-vars
 export function errorHandler(err, _req, res, _next) {
   // Malformed JSON body sent by the client
   if (err.type === 'entity.parse.failed') {

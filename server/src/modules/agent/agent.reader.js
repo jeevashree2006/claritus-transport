@@ -238,7 +238,7 @@ export function ruleTripDetails(text) {
   // A plain name with no label: "TN88Y2369, velu, 9360497775" or a message that is just "Velu".
   const plain = (line) =>
     line
-      .split(/[,;|\/]+/)
+      .split(/[,;|/]+/)
       .map((p) => p.trim())
       .filter((p) => /^[A-Za-z][A-Za-z.]*(?:\s+[A-Za-z][A-Za-z.]*){0,2}$/.test(p) && p.replace(/\./g, '').length >= 2)
       .filter((p) => !p.split(/\s+/).some((w) => NOT_A_NAME.has(w.toLowerCase().replace(/\./g, ''))))
