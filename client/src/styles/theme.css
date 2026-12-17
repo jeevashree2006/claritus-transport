@@ -39,12 +39,12 @@
   --color-neutral-strong: #475069;
 
   /* ---- Surfaces and text ----------------------------------------------- */
-  --color-bg: #f7f7fa;
+  --color-bg: #eef3fa; /* a light blue-grey, so the page belongs with the blue menu */
   --color-surface: #ffffff;
   --color-text: #21263c;
   --color-text-muted: #6c718a;
-  --color-border: #e6e7ef;
-  --color-hover: #f3f4f9;
+  --color-border: #dde6f3;
+  --color-hover: #f1f5fc;
   --color-overlay: rgba(33, 38, 60, 0.55);
   --color-focus-ring: rgba(64, 141, 251, 0.35);
 

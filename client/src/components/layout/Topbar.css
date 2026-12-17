@@ -12,6 +12,18 @@
   border-bottom: 1px solid var(--color-secondary);
 }
 
+/* The blue top bar curves down into the sidebar's edge, so menu, bar and page read as one frame. */
+.topbar::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -14px;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  background: radial-gradient(circle at 100% 100%, transparent 13.5px, var(--color-secondary) 14px);
+}
+
 /* Icon buttons sit on navy: light icons, lighter navy on hover. */
 .topbar .btn--ghost {
   color: var(--color-on-secondary-muted);
