@@ -282,6 +282,8 @@ export function ruleTripDetails(text) {
   // A plain name with no label: "TN88Y2369, velu, 9360497775" or a message that is just "Velu".
   const plain = (line) =>
     line
+      // "Ravi 98765 43210": take the phone number out first, so the name beside it is still found
+      .replace(/(?:\+?91[ \t-]?)?[6-9]\d{4}[ \t-]?\d{5}\b/g, ',')
       .split(/[,;|/]+/)
       .map((p) => p.trim())
       .filter((p) => /^[A-Za-z][A-Za-z.]*(?:\s+[A-Za-z][A-Za-z.]*){0,2}$/.test(p) && p.replace(/\./g, '').length >= 2)

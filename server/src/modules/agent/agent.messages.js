@@ -230,6 +230,15 @@ Is that the right rate?`,
     body: (lang) =>
       lang === 'ta' ? 'டிரைவர் பேரும் போன் நம்பரும் அனுப்புங்க\n(உதா: ரவி 98765 43210)' : "Please send the driver's name and phone number\n(e.g. Ravi 98765 43210)",
   },
+  /** We already have the driver's mobile number: ask only for the name. */
+  askDriverName: {
+    body: (lang) => (lang === 'ta' ? 'டிரைவர் பேரு என்ன?\n(உதா: ரவி)' : "What is the driver's name?\n(e.g. Ravi)"),
+  },
+  /** We already have the driver's name: ask only for the phone number. */
+  askDriverPhone: {
+    body: (lang) =>
+      lang === 'ta' ? 'டிரைவர் போன் நம்பர் அனுப்புங்க\n(உதா: 98765 43210)' : "Please send the driver's phone number\n(e.g. 98765 43210)",
+  },
   /** "I'm driving" but we have no valid mobile number for them. */
   askDriverMobile: {
     body: (lang) =>

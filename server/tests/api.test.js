@@ -103,3 +103,23 @@ describe('sign-in', () => {
   });
 
 });
+
+describe('driver details reader (rules)', () => {
+  test('reads a name and a spaced phone number sent in one message', async () => {
+    const { ruleTripDetails } = await import('../src/modules/agent/agent.reader.js');
+    for (const text of ['Ravi 98765 43210', 'Ravi 9876543210', 'Ravi, 98765-43210', 'Ravi +91 98765 43210']) {
+      const r = ruleTripDetails(text);
+      assert.equal(r.driverName, 'Ravi', text);
+      assert.equal(r.driverMobile, '9876543210', text);
+    }
+  });
+
+  test('keeps what it has when only one part arrives', async () => {
+    const { ruleTripDetails } = await import('../src/modules/agent/agent.reader.js');
+    assert.equal(ruleTripDetails('Ravi').driverMobile, '');
+    assert.equal(ruleTripDetails('98765 43210').driverName, '');
+    const both = ruleTripDetails('98765 43210\nravi');
+    assert.equal(both.driverName, 'ravi');
+    assert.equal(both.driverMobile, '9876543210');
+  });
+});

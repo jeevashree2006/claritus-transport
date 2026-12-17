@@ -615,6 +615,11 @@ export async function askTripStep(c, r, t, lang, { again = false } = {}) {
   } else if (!c.driver_name || !c.driver_mobile) {
     step = c.step === 'driver_details' ? 'driver_details' : 'driver';
     key = step === 'driver_details' ? 'askDriverDetails' : 'askDriver';
+    // Part of it is already in: ask only for what is still missing (the name, or the phone number).
+    if (step === 'driver_details') {
+      if (c.driver_name && !c.driver_mobile) key = 'askDriverPhone';
+      else if (!c.driver_name && c.driver_mobile) key = 'askDriverName';
+    }
   } else if (!c.reporting_at) {
     step = c.step === 'time_typing' ? 'time_typing' : 'time';
     key = step === 'time_typing' ? 'askTimeType' : 'askTime';
