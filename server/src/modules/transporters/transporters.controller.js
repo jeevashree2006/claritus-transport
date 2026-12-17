@@ -112,8 +112,14 @@ export async function setStatus(req, res) {
   return sendSuccess(res, { message, data: { transporter } });
 }
 
+/** When the details on the reviewer's screen were entered (sent back as a version check); null when not sent. */
+function seenAt(req) {
+  const v = req.body?.requestedAt;
+  return typeof v === 'string' && !Number.isNaN(new Date(v).getTime()) ? v : null;
+}
+
 export async function approveBank(req, res) {
-  const transporter = await service.approveBank(req.params.ref, req.user.id, req);
+  const transporter = await service.approveBank(req.params.ref, req.user.id, req, { seenRequestedAt: seenAt(req) });
   return sendSuccess(res, { message: 'Bank details approved. They can now be used for payments.', data: { transporter } });
 }
 
@@ -123,6 +129,6 @@ export async function rejectBank(req, res) {
   if (!note) errors.note = 'Give a reason for rejecting';
   maxLen(errors, 'note', note, 300);
   check(errors);
-  const transporter = await service.rejectBank(req.params.ref, note, req.user.id, req);
+  const transporter = await service.rejectBank(req.params.ref, note, req.user.id, req, { seenRequestedAt: seenAt(req) });
   return sendSuccess(res, { message: 'Bank details rejected.', data: { transporter } });
 }

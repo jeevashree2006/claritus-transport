@@ -57,7 +57,9 @@ api.interceptors.response.use(
     if (status === 401 && !isLoginRequest) {
       tokenStorage.clear();
       if (window.location.pathname !== '/login') {
-        window.location.assign('/login');
+        // Come back to the same page after signing in again.
+        const next = window.location.pathname + window.location.search;
+        window.location.assign(`/login?next=${encodeURIComponent(next)}`);
       }
     }
     return Promise.reject(error);

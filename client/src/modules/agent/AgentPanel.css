@@ -500,3 +500,23 @@
   margin: 0;
   padding-left: var(--space-4);
 }
+
+/* Long text with no spaces (WhatsApp file names, AI model names, error text) wraps instead of
+   pushing the document cards wider than a phone screen. Grid children may shrink below their content. */
+.agent-docs-section,
+.agent-doc,
+.agent-doc__ai {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-docs-section > *,
+.agent-doc > *,
+.agent-doc__ai > * {
+  min-width: 0;
+}
+.agent-doc .badge,
+.agent-docs-section .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

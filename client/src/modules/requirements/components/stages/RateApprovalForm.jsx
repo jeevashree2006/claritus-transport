@@ -8,7 +8,7 @@ import { Alert, Badge, Button, Input, Table } from '../../../../components/ui-ki
 import useVetting, { needsReason, vettingFor } from '../../../agent/useVetting';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
-import { formatDate, formatMoney } from '../../utils/format';
+import { formatDay, formatMoney, parseAmount, rateError } from '../../utils/format';
 import './StageForms.css';
 
 export default function RateApprovalForm({ requirement, onSaved }) {
@@ -23,6 +23,8 @@ export default function RateApprovalForm({ requirement, onSaved }) {
   const flagged = pick != null && needsReason(vetting, pick);
 
   const choose = (quote) => {
+    // Clicking the row that's already chosen keeps the negotiated rate the user typed.
+    if (quote.transporterId === pick) return;
     setPick(quote.transporterId);
     setRate(String(quote.amount)); // start from the quoted amount; edit after negotiation
     setFieldErrors({});
@@ -32,14 +34,15 @@ export default function RateApprovalForm({ requirement, onSaved }) {
     event.preventDefault();
     const errors = {};
     if (!pick) errors.transporterId = 'Choose a transporter';
-    if (!(Number(rate) > 0)) errors.approvedRate = 'Enter the final rate';
+    const rateMsg = rateError(rate, 'Enter the final rate');
+    if (rateMsg) errors.approvedRate = rateMsg;
     if (flagged && !note.trim()) errors.note = 'Transporter check flagged this transporter. Give a reason for approving.';
     if (Object.keys(errors).length) return setFieldErrors(errors);
     return submit(() =>
       requirementsService.approveRate(requirement.requirementNo, {
         transporterId: pick,
-        approvedRate: Number(rate),
-        note: (flagged ? `Approved despite transporter check: ${note.trim()}` : note.trim()).slice(0, 300),
+        approvedRate: parseAmount(rate),
+        note: (flagged ? `Approved despite transporter check: ${note.trim()}` : note.trim()).slice(0, 250),
       })
     );
   };
@@ -109,7 +112,7 @@ export default function RateApprovalForm({ requirement, onSaved }) {
       {last && (
         <Alert tone="info">
           Last approved rate on this route: <strong>{formatMoney(last.rate)}</strong> ({last.transporterName},{' '}
-          {last.requirementNo}, {formatDate(String(last.at).slice(0, 10))})
+          {last.requirementNo}, {formatDay(last.at)})
         </Alert>
       )}
       {error && <Alert tone="danger">{error}</Alert>}
@@ -127,11 +130,10 @@ export default function RateApprovalForm({ requirement, onSaved }) {
       <div className="stage-form__grid">
         <Input
           label="Final rate after negotiation (₹)"
-          type="number"
-          min="0"
-          step="1"
+          inputMode="decimal"
           icon={IndianRupee}
           value={rate}
+
           onChange={(e) => {
             setRate(e.target.value);
             if (fieldErrors.approvedRate) setFieldErrors({});

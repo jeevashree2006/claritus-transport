@@ -14,6 +14,7 @@
  * There is intentionally no update or delete here; the table's triggers refuse both.
  */
 import { pool } from '../../config/db.js';
+import { AppError } from '../../utils/AppError.js';
 import { STAGES } from '../requirements/requirements.stages.js';
 
 const MAX_PAGE_SIZE = 100;
@@ -93,6 +94,7 @@ export async function recordAudit({
     );
   } catch (error) {
     console.error('[audit] Could not write audit entry:', error.message);
+    if (conn) throw error; // part of a transaction: roll the change back rather than keep it without a log entry
   }
 }
 
@@ -191,18 +193,20 @@ const UNIFIED_SOURCE = `
     LEFT JOIN roles r ON r.id = u.role_id
 `;
 
-function parseDate(value) {
-  if (!value || typeof value !== 'string') return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+function parseDate(value, name) {
+  if (value === undefined || value === null || value === '') return null;
+  const date = typeof value === 'string' ? new Date(value) : new Date(NaN);
+  if (Number.isNaN(date.getTime())) throw new AppError(`"${name}" is not a valid date`, 400);
+  return date;
 }
 
 function buildWhere(filters = {}) {
   const clauses = [];
   const params = [];
 
-  const from = parseDate(filters.from);
-  const to = parseDate(filters.to);
+  const from = parseDate(filters.from, 'from');
+  const to = parseDate(filters.to, 'to');
+  if (from && to && from > to) throw new AppError('"From" must be on or before "To"', 400);
   if (from) {
     clauses.push('x.created_at >= ?');
     params.push(from);
@@ -249,7 +253,11 @@ function toEntry(row) {
     id: row.uid,
     source: row.source,
     createdAt: row.created_at,
-    user: row.user_id ? { id: row.user_id, name: row.user_name, role: row.user_role } : null,
+    user: row.user_id
+      ? { id: row.user_id, name: row.user_name, role: row.user_role }
+      : String(row.action || '').startsWith('agent') || String(row.summary || '').startsWith('AI agent')
+        ? { id: null, name: 'AI agent', role: 'agent' } // steps the AI agent took on its own
+        : null,
     module: row.module,
     action: row.action,
     summary: row.summary,
@@ -287,9 +295,10 @@ export async function exportAuditLogs(filters = {}) {
     `SELECT * FROM (${UNIFIED_SOURCE}) x ${where}
       ORDER BY x.created_at DESC, x.source, x.sort_id DESC
       LIMIT ?`,
-    [...params, MAX_EXPORT_ROWS]
+    [...params, MAX_EXPORT_ROWS + 1] // one extra row tells us whether the export was cut off
   );
-  return rows.map(toEntry);
+  const truncated = rows.length > MAX_EXPORT_ROWS;
+  return { entries: rows.slice(0, MAX_EXPORT_ROWS).map(toEntry), truncated, maxRows: MAX_EXPORT_ROWS };
 }
 
 /** Users, modules and actions that appear in the log, for the filter dropdowns. */

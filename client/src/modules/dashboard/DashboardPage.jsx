@@ -57,18 +57,21 @@ export default function DashboardPage() {
   const [error, setError] = useState('');
   const periodRef = useRef('');
 
+  const seq = useRef(0); // only the newest load may update the page
   const load = useCallback(async (value, { quiet = false } = {}) => {
+    const mine = ++seq.current;
     if (!quiet) setLoading(true);
     try {
       const result = await dashboardService.get(value);
+      if (mine !== seq.current) return;
       setData(result);
       setPeriod(result.period.value);
       periodRef.current = result.period.value;
       setError('');
     } catch (err) {
-      setError(getErrorMessage(err, "Couldn't load the dashboard."));
+      if (mine === seq.current) setError(getErrorMessage(err, "Couldn't load the dashboard."));
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
   }, []);
 

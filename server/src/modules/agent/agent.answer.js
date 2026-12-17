@@ -111,6 +111,19 @@ export function tripFacts(r, extra = {}) {
     .join('\n');
 }
 
+// "₹45,000", "Rs. 45000", "45000 rs", "45,000 rupees", "ரூ 45000"
+const AMOUNT_RE = /(?:₹|\brs\.?|\binr\b|\brupees?\b|ரூ)\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:\/-\s*)?(?:₹|rs\b|inr\b|rupees?\b|ரூ)/gi;
+const toNumber = (s) => Number(String(s).replace(/,/g, ''));
+
+/** True when every rupee amount in `answer` also appears (as a number) in `facts`. */
+function amountsAreFacts(answer, facts) {
+  const known = new Set([...String(facts).matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => toNumber(m[0])));
+  for (const m of String(answer).matchAll(AMOUNT_RE)) {
+    if (!known.has(toNumber(m[1] ?? m[2]))) return false;
+  }
+  return true;
+}
+
 /**
  * Returns { canAnswer, answer }. Without an LLM (or when the call fails) it never answers:
  * the caller sends the manager's number instead.
@@ -124,6 +137,11 @@ export async function answerQuestion(question, facts, lang) {
       { system: SYSTEM, maxTokens: 600 }
     );
     const answer = String(out.answer || '').trim().slice(0, 600);
+    // Never send a rupee amount that isn't in the facts (the model must not invent or promise money).
+    if (answer && !amountsAreFacts(answer, facts)) {
+      console.warn('[agent:llm] Answer mentioned an amount that is not in the trip facts; passing the question to the manager.');
+      return { canAnswer: false, answer: '' };
+    }
     return { canAnswer: Boolean(out.can_answer) && Boolean(answer), answer };
   } catch (error) {
     console.warn(`[agent:llm] Could not answer a question: ${error.message}`);

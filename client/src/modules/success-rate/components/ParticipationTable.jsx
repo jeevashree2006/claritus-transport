@@ -37,7 +37,7 @@ const COLUMNS = [
     key: 'lateReporting',
     header: 'Reported late',
     align: 'right',
-    render: (row) => (row.booked ? `${row.lateReporting} of ${row.booked}` : '–'),
+    render: (row) => (row.reportingDue ? `${row.lateReporting} of ${row.reportingDue}` : '–'),
   },
   {
     key: 'damageClaims',

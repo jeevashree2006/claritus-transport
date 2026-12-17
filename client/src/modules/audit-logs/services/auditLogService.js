@@ -36,8 +36,12 @@ const EXPORT_COLUMNS = [
   { header: 'IP', value: (e) => e.ip },
 ];
 
-/** Downloads every entry for the current filters as an Excel file (the server records the export). */
+/**
+ * Downloads the entries for the current filters as an Excel file (the server records the export).
+ * Returns a warning message when the server cut the export off at its row limit, otherwise ''.
+ */
 export async function downloadAuditLogExcel(filters) {
   const { data } = await api.get('/audit-logs/export', { params: clean(filters), timeout: 60000 });
   downloadExcel(`audit-log-${fileDate()}.xlsx`, EXPORT_COLUMNS, data.data.entries, { sheetName: 'Audit log' });
+  return data.data.truncated ? data.message : '';
 }

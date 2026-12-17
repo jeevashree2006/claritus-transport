@@ -76,6 +76,11 @@ function validateText(def, raw) {
   const value = raw.trim();
   if (!value && !def.allowEmpty) return { error: 'Enter a value' };
   if (def.maxLength && value.length > def.maxLength) return { error: `Keep it under ${def.maxLength} characters` };
+  // A phone number that is sent to transporters to call: it has to be a real mobile number.
+  if (def.format === 'mobile' && value) {
+    const digits = value.replace(/[\s()-]/g, '').replace(/^(?:\+?91(?=\d{10}$)|0(?=\d{10}$))/, '');
+    if (!/^[6-9]\d{9}$/.test(digits)) return { error: 'Enter a 10-digit mobile number, with or without +91' };
+  }
   return { value };
 }
 

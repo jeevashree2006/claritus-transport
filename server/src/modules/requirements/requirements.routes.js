@@ -23,5 +23,6 @@ router.post('/:ref/booking', asyncHandler(controller.bookVehicle)); // 5
 router.post('/:ref/milestones', asyncHandler(controller.recordMilestone)); // 6
 router.post('/:ref/delivery', asyncHandler(controller.recordDelivery)); // 7
 router.post('/:ref/payment', asyncHandler(controller.recordPayment)); // 8
+router.post('/:ref/cancel', asyncHandler(controller.cancel)); // any open stage, before a payment
 
 export default router;

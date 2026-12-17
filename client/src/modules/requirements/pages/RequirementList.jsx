@@ -1,12 +1,15 @@
 /**
  * All requirements from the database, filtered by In progress / Closed / All.
+ * `?stage=4` (used by the dashboard alerts) narrows the open requirements to one stage.
  */
 import { useEffect, useState } from 'react';
-import { ClipboardList, Plus, RefreshCw } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ClipboardList, Plus, RefreshCw, X } from 'lucide-react';
 import { Alert, Button, EmptyState, Loader, PageHeader, Table } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import RequirementsExportButton from '../components/RequirementsExportButton';
 import StageBadge from '../components/StageBadge';
+import { getStage } from '../config/stages';
 import { requirementsService } from '../services/requirementsService';
 import { formatDate, formatDateTime, formatNumber, formatTonnes } from '../utils/format';
 
@@ -68,6 +71,8 @@ const COLUMNS = [
 ];
 
 export default function RequirementList({ nav }) {
+  const [params, setParams] = useSearchParams();
+  const stage = getStage(Number(params.get('stage')));
   const [filter, setFilter] = useState('open');
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -89,7 +94,13 @@ export default function RequirementList({ nav }) {
   }, [filter, reloadKey]);
 
   const counts = result?.counts;
-  const items = result?.items || [];
+  const allItems = result?.items || [];
+  const items = stage ? allItems.filter((r) => r.currentStage === stage.no) : allItems;
+  const clearStage = () => setParams({}, { replace: true });
+  const chooseFilter = (key) => {
+    setFilter(key);
+    if (stage) clearStage();
+  };
 
   return (
     <div className="req-page">
@@ -109,16 +120,21 @@ export default function RequirementList({ nav }) {
             <Button
               key={f.key}
               size="sm"
-              variant={filter === f.key ? 'primary' : 'secondary'}
-              aria-pressed={filter === f.key}
-              onClick={() => setFilter(f.key)}
+              variant={filter === f.key && !stage ? 'primary' : 'secondary'}
+              aria-pressed={filter === f.key && !stage}
+              onClick={() => chooseFilter(f.key)}
             >
               {f.label}
               {counts ? ` (${counts[f.key]})` : ''}
             </Button>
           ))}
+          {stage && (
+            <Button size="sm" variant="primary" icon={X} iconPosition="right" onClick={clearStage} aria-label={`Stop showing only ${stage.label}`}>
+              {stage.label} ({items.length})
+            </Button>
+          )}
         </div>
-        <RequirementsExportButton items={items} filter={filter} />
+        <RequirementsExportButton items={items} filter={filter} disabled={loading || Boolean(error)} />
         <Button
           variant="ghost"
           size="sm"
@@ -151,7 +167,13 @@ export default function RequirementList({ nav }) {
           rowKey="id"
           caption="Requirements"
           onRowClick={(r) => nav.toDetail(r.requirementNo)}
-          emptyMessage={filter === 'closed' ? 'No closed requirements yet.' : 'No requirements in progress.'}
+          emptyMessage={
+            stage
+              ? `No requirements at ${stage.label} right now.`
+              : filter === 'closed'
+                ? 'No closed requirements yet.'
+                : 'No requirements in progress.'
+          }
         />
       )}
     </div>

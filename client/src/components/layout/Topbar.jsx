@@ -1,10 +1,12 @@
 /**
- * Top bar: menu button (mobile), search (visual only for now), notifications,
+ * Top bar: menu button (mobile), search (GlobalSearch), notifications,
  * user info and sign-out.
  */
 import { useNavigate } from 'react-router-dom';
-import { Bell, LogOut, Menu, Search } from 'lucide-react';
+import { LogOut, Menu } from 'lucide-react';
 import { Avatar, Button } from '../ui-kit';
+import GlobalSearch from './GlobalSearch';
+import NotificationsBell from './NotificationsBell';
 import { ROLE_LABELS } from '../../config/roles';
 import { useAuth } from '../../context/AuthContext';
 import './Topbar.css';
@@ -30,21 +32,12 @@ export default function Topbar({ onMenuClick, menuOpen }) {
         className="topbar__menu"
       />
 
-      {/* Visual only - search will be wired up when the modules exist. */}
-      <div className="topbar__search" role="search">
-        <Search size={16} aria-hidden="true" className="topbar__search-icon" />
-        <input
-          type="search"
-          className="topbar__search-input"
-          placeholder="Search requirements, trips, transporters"
-          aria-label="Search"
-        />
-      </div>
+      <GlobalSearch />
 
       <div className="topbar__spacer" />
 
       <div className="topbar__actions">
-        <Button variant="ghost" icon={Bell} aria-label="Notifications" className="topbar__bell" />
+        <NotificationsBell />
 
         <div className="topbar__user">
           <Avatar name={user?.name} />

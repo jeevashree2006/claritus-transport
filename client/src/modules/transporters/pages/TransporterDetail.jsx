@@ -108,7 +108,10 @@ export default function TransporterDetail({ transporterRef, nav }) {
 
       <div className="tr-stats">
         <StatCard label="Trips" value={summary.trips} icon={Truck} />
-        <StatCard label="Total payable" value={formatMoney(summary.payable)} icon={IndianRupee} />
+        <StatCard label="Payable" value={formatMoney(summary.payable)} icon={IndianRupee} />
+        {summary.upcoming > 0 && (
+          <StatCard label="Upcoming" value={formatMoney(summary.upcoming)} icon={Truck} />
+        )}
         <StatCard label="Paid" value={formatMoney(summary.paid)} icon={Wallet} tone="success" />
         <StatCard
           label="Outstanding balance"
@@ -129,15 +132,25 @@ export default function TransporterDetail({ transporterRef, nav }) {
                 <dt>Contact person</dt>
                 <dd>{transporter.contactPerson}</dd>
                 <dt>Mobile</dt>
+                {/* No number: a dash, not a link to "+91" alone. */}
                 <dd>
-                  <a href={`tel:+91${transporter.mobile}`}>{formatPhone(transporter.mobile)}</a>
+                  {transporter.mobile ? (
+                    <a href={`tel:+91${transporter.mobile}`}>{formatPhone(transporter.mobile)}</a>
+                  ) : (
+                    '–'
+                  )}
                 </dd>
                 <dt>WhatsApp</dt>
                 <dd>
-                  <a href={`https://wa.me/91${transporter.whatsapp}`} target="_blank" rel="noreferrer">
-                    {formatPhone(transporter.whatsapp)}
-                  </a>
+                  {transporter.whatsapp ? (
+                    <a href={`https://wa.me/91${transporter.whatsapp}`} target="_blank" rel="noreferrer">
+                      {formatPhone(transporter.whatsapp)}
+                    </a>
+                  ) : (
+                    '–'
+                  )}
                 </dd>
+
                 <dt>City</dt>
                 <dd>{transporter.city || '–'}</dd>
                 <dt>Address</dt>

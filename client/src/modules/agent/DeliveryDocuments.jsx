@@ -56,39 +56,53 @@ export default function DeliveryDocuments({ requirementNo, onViewChange, onLoadE
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const setView = useCallback(
+  // Only the newest request may update the screen (as in AgentPanel's refresh): a slow, older
+  // poll must not overwrite a newer review or upload result.
+  const seq = useRef(0);
+  const showView = useCallback(
     (data) => {
       setViewState(data);
       onViewChange?.(data);
     },
     [onViewChange]
   );
+  // Used by the review/upload actions: their result is the newest, so in-flight polls are dropped.
+  const setView = useCallback(
+    (data) => {
+      seq.current += 1;
+      showView(data);
+    },
+    [showView]
+  );
 
   // Load now and every 5 seconds, so the AI result appears as soon as it is ready.
   useEffect(() => {
     let cancelled = false;
-    const load = () =>
-      agentService
+    const load = () => {
+      const mine = ++seq.current;
+      return agentService
         .get(requirementNo)
         .then((data) => {
-          if (cancelled) return;
-          setView(data);
+          if (cancelled || mine !== seq.current) return;
+          showView(data);
           setLoadError('');
           onLoadErrorRef.current?.('');
         })
         .catch((err) => {
-          if (cancelled) return;
+          if (cancelled || mine !== seq.current) return;
           const message = getErrorMessage(err);
           setLoadError(message);
           onLoadErrorRef.current?.(message);
         });
+    };
     load();
     const timer = setInterval(() => !document.hidden && load(), 5000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [requirementNo, setView]);
+  }, [requirementNo, showView]);
+
 
   const run = async (key, fn, doneMessage) => {
     setBusy(key);
@@ -236,12 +250,24 @@ function DocumentItem({ requirementNo, doc, busy, run, setView }) {
 
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
 
-  const show = () =>
-    run('preview', async () => {
-      const url = await agentService.documentUrl(requirementNo, doc.id);
-      if (isPdf) window.open(url, '_blank', 'noopener');
-      else setPreview(url);
+  const show = () => {
+    // Open the PDF tab now, while the click still counts, so pop-up blockers allow it.
+    const tab = isPdf ? window.open('', '_blank') : null;
+    if (tab) tab.opener = null;
+    return run('preview', async () => {
+      try {
+        const url = await agentService.documentUrl(requirementNo, doc.id);
+        if (!isPdf) return setPreview(url);
+        if (tab) tab.location.href = url;
+        else window.open(url, '_blank', 'noopener');
+        setTimeout(() => URL.revokeObjectURL(url), 60000); // the tab has loaded it by then
+        return undefined;
+      } catch (err) {
+        tab?.close();
+        throw err;
+      }
     });
+  };
 
   const decide = (status) => {
     const text = note.trim();

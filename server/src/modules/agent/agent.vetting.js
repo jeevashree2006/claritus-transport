@@ -60,7 +60,7 @@ async function loadRequirement(ref) {
        JOIN locations lt ON lt.id = r.to_location_id
        JOIN vehicle_types vt ON vt.id = r.vehicle_type_id
       WHERE ${byNo ? 'r.requirement_no = ?' : 'r.id = ?'} LIMIT 1`,
-    [byNo ? String(ref).toUpperCase() : Number(ref)]
+    [byNo ? String(ref).toUpperCase() : /^\d+$/.test(String(ref)) ? Number(ref) : 0]
   );
   if (!rows[0]) throw new AppError('Requirement not found.', 404);
   return rows[0];
@@ -399,7 +399,9 @@ export async function flaggedForApproval(ref, transporterId) {
     return c?.status === 'check' ? c : null;
   } catch (error) {
     console.warn(`[agent:vetting] Check before approval failed for ${ref}: ${error.message}`);
-    return null;
+    // The check couldn't run: ask for a reason, as for a flagged transporter (safer than approving unchecked).
+    if (error.statusCode === 404) return null;
+    return { name: 'This transporter', status: 'check', checkFailed: true };
   }
 }
 

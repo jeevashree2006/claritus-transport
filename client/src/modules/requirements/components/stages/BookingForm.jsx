@@ -6,12 +6,11 @@ import { Clock, Phone, Truck, User } from 'lucide-react';
 import { Alert, Button, Input } from '../../../../components/ui-kit';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
-import { formatMoney } from '../../utils/format';
+import { formatMoney, normalizeMobile } from '../../utils/format';
 import useAgentTripDetails, { tripFieldHint } from '../../../agent/useAgentTripDetails';
 import './StageForms.css';
 
 const VEHICLE_NO_RE = /^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{1,4}$/;
-const MOBILE_RE = /^[6-9]\d{9}$/;
 
 export default function BookingForm({ requirement, onSaved }) {
   const approval = requirement.rateApproval;
@@ -32,11 +31,12 @@ export default function BookingForm({ requirement, onSaved }) {
   const handleSubmit = (event) => {
     event.preventDefault();
     const vehicleNo = values.vehicleNo.trim().toUpperCase().replace(/\s+/g, ' ');
-    const mobile = values.driverMobile.replace(/\D/g, '').slice(-10);
+    const mobile = normalizeMobile(values.driverMobile);
     const errors = {};
     if (!VEHICLE_NO_RE.test(vehicleNo)) errors.vehicleNo = 'Enter the vehicle number, like TN 70 AB 4521';
     if (!values.driverName.trim()) errors.driverName = 'Enter the driver’s name';
-    if (!MOBILE_RE.test(mobile)) errors.driverMobile = 'Enter a 10-digit mobile number';
+    if (!mobile) errors.driverMobile = 'Enter a 10-digit mobile number';
+
     if (Object.keys(errors).length) return setFieldErrors(errors);
     return submit(() =>
       requirementsService.bookVehicle(requirement.requirementNo, {

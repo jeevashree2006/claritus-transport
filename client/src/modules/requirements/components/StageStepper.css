@@ -1,4 +1,5 @@
 .stepper-wrap {
+  position: relative; /* keeps hidden screen-reader text inside the scroll box (it widened the page on phones) */
   overflow-x: auto;
   padding: var(--space-5);
   background: var(--color-surface);
