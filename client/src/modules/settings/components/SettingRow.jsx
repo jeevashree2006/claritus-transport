@@ -17,7 +17,6 @@ export default function SettingRow({ setting, draft, onChange, errors, disabled 
           {setting.label}
         </h3>
         <div className="settings-row__pills">
-          {setting.frd && <Badge tone="neutral">{setting.frd}</Badge>}
           {setting.tbc && <Badge tone="warning">TBC with client</Badge>}
           {setting.notUsedYet && <Badge tone="info">Stored – not used yet</Badge>}
         </div>
