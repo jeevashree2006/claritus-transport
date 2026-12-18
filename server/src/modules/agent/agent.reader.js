@@ -49,18 +49,35 @@ async function askOpenRouter(instruction, schema, { system = SYSTEM, maxTokens =
   // Reasoning models spend part of max_tokens thinking; when that leaves no room for the answer
   // (finish reason "length"), the same request is tried again with a larger budget.
   let budget = maxTokens;
-  const bodyFor = (tokens) => JSON.stringify({
-    model: agentConfig.openRouter.model,
-    max_tokens: tokens,
-    reasoning: { effort: 'low' },
-    response_format: { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema } },
-    provider: { require_parameters: true }, // only route to providers that honour the JSON schema
-    ...(plugins ? { plugins } : {}),
-    messages: [
-      { role: 'system', content: system },
-      { role: 'user', content },
-    ],
-  });
+  // Free models (":free") and some providers can't honour a strict JSON schema (OpenRouter answers 404 "No endpoints
+  // found that can handle the requested parameters"). Then plain JSON mode is used and the schema is given in the prompt.
+  let lenient = /:free$/.test(agentConfig.openRouter.model);
+  const bodyFor = (tokens) =>
+    JSON.stringify(
+      lenient
+        ? {
+            model: agentConfig.openRouter.model,
+            max_tokens: tokens,
+            response_format: { type: 'json_object' },
+            ...(plugins ? { plugins } : {}),
+            messages: [
+              { role: 'system', content: `${system}\n\nAnswer with one JSON object only, no other text, that follows this JSON schema:\n${JSON.stringify(schema)}` },
+              { role: 'user', content },
+            ],
+          }
+        : {
+            model: agentConfig.openRouter.model,
+            max_tokens: tokens,
+            reasoning: { effort: 'low' },
+            response_format: { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema } },
+            provider: { require_parameters: true }, // only route to providers that honour the JSON schema
+            ...(plugins ? { plugins } : {}),
+            messages: [
+              { role: 'system', content: system },
+              { role: 'user', content },
+            ],
+          }
+    );
 
   let lastError;
   for (let attempt = 1; attempt <= 4; attempt += 1) {
@@ -80,6 +97,10 @@ async function askOpenRouter(instruction, schema, { system = SYSTEM, maxTokens =
     if (!res.ok || data.error) {
       const status = data.error?.code || res.status;
       lastError = new Error(`OpenRouter ${status}: ${data.error?.message || res.statusText}`);
+      if (Number(status) === 404 && !lenient) {
+        lenient = true; // no provider honours the strict schema: try plain JSON mode
+        continue;
+      }
       if (status === 429 || Number(status) >= 500) {
         await new Promise((r) => setTimeout(r, attempt * 1000));
         continue;
@@ -97,7 +118,9 @@ async function askOpenRouter(instruction, schema, { system = SYSTEM, maxTokens =
     }
     if (!text) throw new Error(`No answer from OpenRouter (finish reason: ${choice?.finish_reason || 'unknown'}).`);
     try {
-      return JSON.parse(text);
+      // Some models wrap the JSON in ```json fences or add a sentence around it.
+      const json = text.includes('{') ? text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1) : text;
+      return JSON.parse(json);
     } catch {
       throw new Error(`OpenRouter's answer was not complete JSON (finish reason: ${choice?.finish_reason || 'unknown'}).`);
     }
