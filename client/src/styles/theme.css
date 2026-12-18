@@ -9,6 +9,7 @@
   --color-primary: #408dfb;
   --color-primary-hover: #2f78e6;
   --color-primary-soft: #eaf2ff;
+  --color-primary-text: #1d63d6; /* blue for TEXT on light surfaces: 4.9:1 or better (the button blue is only 3.3:1 against white) */
   --color-on-primary: #ffffff;
 
   --color-secondary: #0c2a5e; /* top bar, side menu, brand panels (deep blue) */
@@ -42,7 +43,7 @@
   --color-bg: #eef3fa; /* a light blue-grey, so the page belongs with the blue menu */
   --color-surface: #ffffff;
   --color-text: #21263c;
-  --color-text-muted: #6c718a;
+  --color-text-muted: #626782; /* 5.0:1 on the page background (was 4.3:1) */
   --color-border: #dde6f3;
   --color-hover: #f1f5fc;
   --color-overlay: rgba(33, 38, 60, 0.55);

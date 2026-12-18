@@ -35,7 +35,7 @@
   height: 20px;
   border-radius: 50%;
   background: var(--color-primary-soft);
-  color: var(--color-primary-hover);
+  color: var(--color-primary-text);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
 }

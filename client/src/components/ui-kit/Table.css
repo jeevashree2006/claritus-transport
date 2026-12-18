@@ -95,7 +95,7 @@
   opacity: 1;
 }
 .table__sort--active svg {
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 .table__sort:focus-visible {
   outline: 2px solid var(--color-primary);

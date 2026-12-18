@@ -203,7 +203,7 @@
 }
 
 .req-tab--active {
-  color: var(--color-primary);
+  color: var(--color-primary-text);
   border-bottom-color: var(--color-primary);
   font-weight: var(--font-weight-semibold);
 }

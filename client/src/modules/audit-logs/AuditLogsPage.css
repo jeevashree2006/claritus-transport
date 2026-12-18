@@ -16,7 +16,7 @@
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .audit-log__muted {
@@ -42,7 +42,7 @@
 
 .audit-log__record-link {
   font-weight: var(--font-weight-semibold);
-  color: var(--color-primary);
+  color: var(--color-primary-text);
   text-decoration: none;
 }
 .audit-log__record-link:hover,

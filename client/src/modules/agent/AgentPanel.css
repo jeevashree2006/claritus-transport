@@ -98,7 +98,7 @@
   height: 2rem;
   border-radius: 999px;
   background: var(--color-primary-soft);
-  color: var(--color-primary-hover);
+  color: var(--color-primary-text);
   font-weight: var(--font-weight-semibold, 600);
 }
 
