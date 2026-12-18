@@ -145,8 +145,6 @@
 
 /* ---- Detail -------------------------------------------------------------- */
 .req-detail-head {
-  position: relative;
-  padding-bottom: var(--space-3);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
