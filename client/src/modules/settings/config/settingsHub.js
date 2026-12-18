@@ -9,7 +9,7 @@
  *
  * `tone` picks the card header tint from the theme (success, danger, warning, info, primary).
  */
-import { Bot, Building2, ChartColumnBig, History, Route, Truck } from 'lucide-react';
+import { Bot, Building2, ChartColumnBig, History, Palette, Route, Truck } from 'lucide-react';
 
 export const SETTINGS_HUB = [
   {
@@ -22,6 +22,13 @@ export const SETTINGS_HUB = [
         icon: Building2,
         tone: 'success',
         links: [{ section: 'general' }, { section: 'reports' }],
+      },
+      {
+        key: 'appearance',
+        title: 'Theme',
+        icon: Palette,
+        tone: 'primary',
+        links: [{ section: 'appearance' }],
       },
       {
         key: 'activity',

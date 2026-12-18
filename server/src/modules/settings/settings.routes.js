@@ -6,6 +6,9 @@ import * as controller from './settings.controller.js';
 
 const router = Router();
 
+// The colour theme is read by every signed-in user (the whole app uses it); only admins change it.
+router.get('/appearance/theme', authenticate, asyncHandler(controller.theme));
+
 // Administrators only (FRD: Admin manages users, roles, settings). MD gets 403.
 router.use(authenticate, authorize(ROLES.ADMIN));
 

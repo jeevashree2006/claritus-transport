@@ -6,6 +6,7 @@
 import { useId } from 'react';
 import { Input, Select } from '../../../components/ui-kit';
 import { numberHint } from '../utils/settingValues';
+import ThemePicker from './ThemePicker';
 
 function Checkbox({ label, checked, onChange, disabled, note }) {
   return (
@@ -135,6 +136,9 @@ export default function SettingControl({ setting, draft, onChange, errors, disab
       );
 
     case 'select':
+      if (setting.display === 'theme') {
+        return <ThemePicker value={draft} onChange={onChange} disabled={disabled} labelId={labelId} />;
+      }
       return (
         <Select
           aria-labelledby={labelId}

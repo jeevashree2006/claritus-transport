@@ -95,7 +95,7 @@
   padding: var(--space-8);
   border-radius: 18px;
   /* glass in the sky's blues, so the card belongs to the scene */
-  background: linear-gradient(155deg, rgba(30, 64, 118, 0.62) 0%, rgba(12, 28, 60, 0.7) 55%, rgba(22, 40, 78, 0.66) 100%);
+  background: linear-gradient(155deg, rgba(46, 52, 64, 0.62) 0%, rgba(21, 23, 28, 0.72) 55%, rgba(34, 38, 47, 0.66) 100%);
   -webkit-backdrop-filter: blur(16px) saturate(125%);
   backdrop-filter: blur(16px) saturate(125%);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -120,14 +120,14 @@
 .login__card .input__control:focus {
   background: rgba(255, 255, 255, 0.12);
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(64, 141, 251, 0.35);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 .login__card .input__icon { color: rgba(255, 255, 255, 0.7); }
 .login__card .field__error { color: #ffb4b4; }
 /* browsers paint saved-password fields white: keep them on the glass */
 .login__card .input__control:-webkit-autofill {
   -webkit-text-fill-color: #fff;
-  box-shadow: 0 0 0 100px rgba(18, 38, 80, 0.95) inset;
+  box-shadow: 0 0 0 100px rgba(28, 31, 38, 0.95) inset;
 }
 .login__form { display: flex; flex-direction: column; gap: var(--space-4); }
 .login__form .btn { margin-top: var(--space-2); }

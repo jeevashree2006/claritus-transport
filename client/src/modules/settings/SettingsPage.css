@@ -149,7 +149,7 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* One theme: every settings group uses the same blue tint (the old per-group colours made the page look patchy). */
+/* One theme: every settings group uses the same brand tint (the old per-group colours made the page look patchy). */
 .settings-hub__card--success,
 .settings-hub__card--danger,
 .settings-hub__card--warning,
@@ -555,4 +555,123 @@
   .settings-card__actions {
     width: 100%;
   }
+}
+
+/* ---- Settings > Theme: colour swatches ---------------------------------------- */
+.theme-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.theme-picker__option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-2);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color var(--transition-base), box-shadow var(--transition-base), transform var(--transition-base);
+}
+
+.theme-picker__option:hover:not(:disabled) {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.theme-picker__option:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+}
+
+.theme-picker__option--selected {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+}
+
+/* A tiny drawing of the app: menu on the left, top bar, a card and a button. */
+.theme-picker__preview {
+  position: relative;
+  display: flex;
+  height: 74px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #f4f4f4;
+}
+
+.theme-picker__menu {
+  width: 26%;
+}
+
+.theme-picker__page {
+  position: relative;
+  flex: 1;
+}
+
+.theme-picker__bar {
+  display: block;
+  height: 14px;
+}
+
+.theme-picker__card {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 22px;
+  height: 28px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.theme-picker__button {
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  width: 34px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.theme-picker__tick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.theme-picker__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.theme-picker__default {
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-soft);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.theme-picker__note {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }

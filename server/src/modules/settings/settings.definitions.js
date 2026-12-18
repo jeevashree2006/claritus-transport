@@ -28,6 +28,11 @@
 
 export const SECTIONS = Object.freeze([
   {
+    key: 'appearance',
+    title: 'Theme',
+    description: 'The colours of the app for everyone: top bar, menu, buttons and highlights.',
+  },
+  {
     key: 'trips',
     title: 'Trips & Follow-up',
     description: 'When a vehicle counts as reported late.',
@@ -55,6 +60,31 @@ export const SECTIONS = Object.freeze([
 ]);
 
 export const SETTINGS = Object.freeze([
+  // ---- Theme --------------------------------------------------------------
+  {
+    key: 'appearance.theme',
+    section: 'appearance',
+    label: 'Colour theme',
+    help: 'Applies to every user. Status colours (green, amber, red) stay the same in every theme.',
+    frd: 'UI',
+    usedBy: 'Whole app: top bar, menu, buttons and highlights',
+    type: 'select',
+    display: 'theme', // the Settings page shows colour swatches instead of a dropdown
+    // Keep in step with client/src/theme/themes.js.
+    options: [
+      { value: 'charcoal', label: 'Charcoal + Orange' },
+      { value: 'blue', label: 'Blue' },
+      { value: 'teal', label: 'Deep Teal' },
+      { value: 'forest', label: 'Forest Green' },
+      { value: 'purple', label: 'Royal Purple' },
+      { value: 'wine', label: 'Wine' },
+      { value: 'slate', label: 'Slate + Orange' },
+      { value: 'navyorange', label: 'Navy + Orange' },
+      { value: 'black', label: 'Black + Orange' },
+    ],
+    default: 'charcoal',
+  },
+
   // ---- Trips & Follow-up --------------------------------------------------
   {
     key: 'trips.delayThresholdMinutes',
