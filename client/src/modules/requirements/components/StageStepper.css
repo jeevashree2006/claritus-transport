@@ -69,7 +69,7 @@
 .stepper__step--current .stepper__dot {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
-  color: var(--color-primary-hover);
+  color: var(--color-primary-text);
   box-shadow: 0 0 0 4px var(--color-focus-ring);
 }
 
@@ -84,10 +84,59 @@
 }
 
 .stepper__step--current .stepper__label {
-  color: var(--color-primary-hover);
+  color: var(--color-primary-text);
 }
 
 .stepper__hint {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
+}
+
+/* ---- Phones: a summary instead of eight steps in a sideways scroll ------------ */
+.stepper-summary {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .stepper-wrap {
+    padding: var(--space-4);
+    overflow: visible;
+  }
+
+  .stepper {
+    display: none;
+  }
+
+  .stepper-summary {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .stepper-summary__text {
+    margin: 0;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-primary-text);
+  }
+
+  .stepper-summary__bar {
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: var(--color-border);
+    overflow: hidden;
+  }
+
+  .stepper-summary__bar > span {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-full);
+    background: var(--color-success);
+  }
+
+  .stepper-summary__hint {
+    margin: 0;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
 }

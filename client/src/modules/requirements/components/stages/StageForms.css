@@ -127,6 +127,13 @@
   min-width: 480px;
 }
 
+/* On phones the rows are cards (mobileCards), so no minimum width. */
+@media (max-width: 767px) {
+  .quote-table .table {
+    min-width: 0;
+  }
+}
+
 .quote-table__radio {
   width: 18px;
   height: 18px;

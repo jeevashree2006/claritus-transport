@@ -82,6 +82,43 @@ export const transporterOf = (body) => {
   return { id: t.id, code: t.code || t.transporterNo || t.ref || String(t.id) };
 };
 
+export const ADMIN2 = { username: 'admin2', password: process.env.E2E_ADMIN2_PASSWORD || 'Admin2@123' };
+
+// A 1x1 PNG, the delivery document in tests.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
+/** Uploads a delivery document (at the Delivery step) and verifies it. */
+export async function verifyPod(request, headers, ref) {
+  const ok = async (res, what) => { if (!res.ok()) throw new Error(`${what}: ${res.status()} ${await res.text()}`); return res.json(); };
+  await ok(await request.post(`${API}/agent/requirements/${ref}/documents`, {
+    headers: { ...headers, 'content-type': 'image/png', 'x-file-name': 'pod.png' }, data: PNG,
+  }), 'upload POD');
+  const docs = (await agentView(request, headers, ref)).documents || [];
+  const doc = docs[docs.length - 1];
+  if (!doc) throw new Error('no delivery document after upload');
+  await ok(await request.post(`${API}/agent/requirements/${ref}/documents/${doc.id}/review`, { headers, data: { status: 'verified', note: 'Automated test' } }), 'verify POD');
+}
+
+/**
+ * The Payment step needs (1) approved bank details for the transporter, entered by one person and approved by another,
+ * and (2) a verified delivery document, then the final approval. Needs a second admin user (E2E_ADMIN2_PASSWORD).
+ */
+export async function giveFinalApproval(request, headers, ref, transporterId) {
+  const ok = async (res, what) => { if (!res.ok()) throw new Error(`${what}: ${res.status()} ${await res.text()}`); return res.json(); };
+  const t = (await ok(await request.get(`${API}/transporters/${transporterId}`, { headers }), 'get transporter')).data.transporter;
+  if (t.bank?.status !== 'approved') {
+    await ok(await request.put(`${API}/transporters/${transporterId}`, { headers, data: {
+      name: t.name, contactPerson: t.contactPerson, mobile: t.mobile, whatsapp: t.whatsapp, city: t.city, address: t.address || undefined,
+      bank: { accountHolder: t.name, bankName: 'HDFC Bank', accountNumber: '123456789012', ifsc: 'HDFC0001234' },
+    } }), 'add bank details');
+    const res2 = await login(request, ADMIN2);
+    if (!res2.ok()) throw new Error('A second admin user (admin2) is needed to approve bank details: create it or set E2E_ADMIN2_PASSWORD');
+    const h2 = { Authorization: `Bearer ${(await res2.json()).data.token}` };
+    await ok(await request.post(`${API}/transporters/${t.code || transporterId}/bank/approve`, { headers: h2, data: {} }), 'approve bank');
+  }
+  await ok(await request.post(`${API}/agent/requirements/${ref}/final-approval`, { headers, data: { note: 'Automated test approval' } }), 'final approval');
+}
+
 const STAGES = ['quotations', 'rate', 'booking', 'trip', 'delivery', 'payment', 'closed'];
 const post = async (request, headers, ref, path, data) => {
   const res = await request.post(`${API}/requirements/${ref}/${path}`, { headers, data });
@@ -110,8 +147,10 @@ export async function advanceTo(request, headers, stage = 'quotations', opts = {
   if (at <= 3) return ctx;
   for (const milestone of ['loaded', 'departed', 'reached', 'unloaded']) await post(request, headers, ref, 'milestones', { milestone });
   if (at <= 4) return ctx;
+  await verifyPod(request, headers, ref);
   await post(request, headers, ref, 'delivery', { podNumber: `POD${uniq()}`, damageAmount: opts.damage || 0, damageNote: opts.damage ? 'Test damage' : undefined });
   if (at <= 5) return ctx;
+  await giveFinalApproval(request, headers, ref, ctx.transporterId);
   await post(request, headers, ref, 'payment', { amount: 50000 - (opts.damage || 0), utr: `UTR${uniq()}00000`.slice(0, 20) });
   return ctx;
 }

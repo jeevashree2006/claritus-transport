@@ -6,7 +6,9 @@
  *  - Booking:      vehicle and driver details the approved transporter sent on WhatsApp; booked automatically once complete
  *  - Delivery:     not here - the POD upload section (DeliveryDocuments) is in the requirement's AI agent tab at Step 7
  * Trip follow-up and later steps are unchanged (the card is hidden there).
- * The WhatsApp message log (the chat of what was sent and received) is deliberately NOT shown here.
+ * The agent's workflow (who was asked, replies, reminders, WhatsApp message log) is deliberately NOT shown on the page.
+ * It still runs in the background. Only two things stay visible: this card at the Enquiry step (to send the enquiry with the
+ * agent if it has not) and the transporter check on the quotes.
  *
  * Usage (RequirementDetail): <AgentPanel requirement={r} onSaved={handleSaved} onChanged={setRequirement} />
  */
@@ -137,6 +139,9 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
 
   return (
     <>
+    {/* The agent's progress (who was asked, replies, reminders) is NOT shown on the page; the agent still does all of it in
+        the background. Only the Enquiry step keeps this card, for "Send enquiry with the AI agent" when it has not sent it. */}
+    {stage === STAGE.ENQUIRY && (
     <Card title="AI agent" icon={Bot} action={action} className="agent-panel">
       {!view && !loadError && <Loader showLabel label="Loading the AI agent" />}
       {loadError && !view && <Alert tone="danger">{loadError}</Alert>}
@@ -210,6 +215,7 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
         </div>
       )}
     </Card>
+    )}
     </>
   );
 }

@@ -51,6 +51,7 @@ export default function RateApprovalForm({ requirement, onSaved }) {
     {
       key: 'pick',
       header: <span className="sr-only">Choose</span>,
+      mobile: 'badge',
       render: (q) => (
         <input
           type="radio"
@@ -66,6 +67,7 @@ export default function RateApprovalForm({ requirement, onSaved }) {
     {
       key: 'transporterName',
       header: 'Transporter',
+      mobile: 'title',
       render: (q) => (
         <>
           {q.transporterName} {q.amount === lowest && <Badge tone="success">Lowest</Badge>}{' '}
@@ -77,7 +79,7 @@ export default function RateApprovalForm({ requirement, onSaved }) {
         </>
       ),
     },
-    { key: 'amount', header: 'Quote', align: 'right', render: (q) => formatMoney(q.amount) },
+    { key: 'amount', header: 'Quote', align: 'right', mobile: 'meta', render: (q) => formatMoney(q.amount) },
     {
       key: 'diff',
       header: 'vs lowest',
@@ -123,6 +125,7 @@ export default function RateApprovalForm({ requirement, onSaved }) {
         data={quotes}
         rowKey="transporterId"
         caption="Quotations"
+        mobileCards
         onRowClick={submitting ? undefined : choose}
       />
       {fieldErrors.transporterId && <p className="stage-form__error">{fieldErrors.transporterId}</p>}

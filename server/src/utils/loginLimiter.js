@@ -7,7 +7,8 @@
  * A successful sign-in clears the username's count. Successful sign-ins are never limited.
  */
 const WINDOW_MS = 15 * 60_000;
-const PER_USER = 5;
+// LOGIN_RATE_LIMIT only exists so repeated automated test runs are not locked out; leave it unset in production.
+const PER_USER = Number(process.env.LOGIN_RATE_LIMIT) || 5;
 const PER_IP = 200;
 
 const failures = new Map(); // key -> { count, first, lockedUntil }

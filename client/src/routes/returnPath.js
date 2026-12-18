@@ -6,6 +6,7 @@
  */
 export function returnPath(location) {
   const next = location?.state?.from || new URLSearchParams(location?.search || '').get('next') || '';
+  // eslint-disable-next-line no-control-regex -- the control characters are what we are refusing
   if (typeof next !== 'string' || /[\\\x00-\x1f\x7f]/.test(next)) return '';
   return next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login') ? next : '';
 }

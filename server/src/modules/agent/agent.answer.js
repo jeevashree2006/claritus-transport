@@ -140,7 +140,7 @@ export async function answerQuestion(question, facts, lang) {
     const answer = String(out.answer || '').trim().slice(0, 600);
     // Never send a rupee amount that isn't in the facts (the model must not invent or promise money).
     if (answer && !amountsAreFacts(answer, facts)) {
-      console.warn('[agent:llm] Answer mentioned an amount that is not in the trip facts; passing the question to the manager.');
+      logger.warn('[agent:llm] Answer mentioned an amount that is not in the trip facts; passing the question to the manager.');
       return { canAnswer: false, answer: '' };
     }
     return { canAnswer: Boolean(out.can_answer) && Boolean(answer), answer };

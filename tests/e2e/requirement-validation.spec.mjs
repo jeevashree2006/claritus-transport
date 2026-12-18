@@ -48,7 +48,7 @@ test.describe('Requirement creation rules', () => {
     for (const n of ['8 wheel', '10 wheel', '12 wheel', '14 wheel', '18 wheel']) expect(names).toContain(n);
   });
 
-  for (const [label, quantityTonnes, msg] of [['zero', 0, 'Enter the quantity in tonnes'], ['negative', -5, 'Enter the quantity in tonnes'], ['too large', 5000, 'Quantity looks too large']]) {
+  for (const [label, quantityTonnes, msg] of [['zero', 0, 'Enter the quantity in tonnes (at least 0.01)'], ['negative', -5, 'Enter the quantity in tonnes (at least 0.01)'], ['too large', 5000, 'Quantity looks too large']]) {
     test(`quantity must be sensible (${label})`, async () => {
       const res = await create({ ...valid(), quantityTonnes });
       expect(res.status()).toBe(400);

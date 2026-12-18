@@ -89,18 +89,26 @@ test.describe('Requirements screens', () => {
     await expect(page.getByRole('heading', { name: new RegExp(ctx.ref) })).toBeVisible();
   });
 
+  test('/requirements/new opens the create form, not a requirement called "new"', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/requirements/new');
+    await expect(page).toHaveURL(/\/requirements\?new=1/);
+    await expect(page.getByRole('heading', { name: 'New requirement' })).toBeVisible();
+    await expect(page.getByText('Requirement not found')).toHaveCount(0);
+  });
+
   test('a link to a requirement sends a signed-out visitor to sign in first', async ({ page }) => {
     await page.goto('/requirements/REQ-0001');
     await expect(page).toHaveURL(/\/login/);
   });
 
-  test('the AI agent card is shown without the WhatsApp message log', async ({ page, request }) => {
+  test('the AI agent workflow is not shown on the requirement page', async ({ page, request }) => {
     const ctx = await advanceTo(request, await authHeaders(request), 'quotations');
     await signIn(page);
     await menuLink(page, 'Requirements').click();
     await page.getByText(ctx.ref, { exact: true }).first().click();
     await expect(page.getByRole('heading', { name: /Step 3 of 8/ })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'AI agent' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'AI agent' })).toHaveCount(0);
     await expect(page.getByText(/WhatsApp messages \(\d+\)/)).toHaveCount(0);
   });
 
@@ -133,7 +141,7 @@ test.describe('Other screens', () => {
 
   test('dashboard period filter changes without an error', async ({ page }) => {
     await signIn(page);
-    await page.getByRole('combobox').first().selectOption('all');
+    await page.locator('main select').first().selectOption('all');
     await expect(page.getByRole('heading', { name: 'Requirements' }).first()).toBeVisible();
   });
 });

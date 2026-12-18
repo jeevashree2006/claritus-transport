@@ -9,6 +9,7 @@ import { getHomePath } from '../../config/roles';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
 import { returnPath } from '../../routes/returnPath';
+import LoginScene from './LoginScene';
 import './LoginPage.css';
 
 function validate({ username, password }) {
@@ -62,12 +63,8 @@ export default function LoginPage() {
 
   return (
     <div className="login">
+      <LoginScene />
       <aside className="login__brand">
-        {/* Decorative animated background: photo, light sweep and navy overlay for legibility. */}
-        <div className="login__scene" aria-hidden="true" />
-        <div className="login__sheen" aria-hidden="true" />
-        <div className="login__overlay" aria-hidden="true" />
-
         <Logo size="lg" className="login__logo" />
         <div className="login__pitch">
           <p className="login__eyebrow">Transport management platform</p>

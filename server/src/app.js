@@ -24,8 +24,8 @@ import transporterRoutes from './modules/transporters/transporters.routes.js';
 const app = express();
 
 app.disable('x-powered-by');
-// Hops of reverse proxy in front (Railway: 2), so rate limits see each user's real IP.
-// TRUST_PROXY can be a number, true/false or a list of addresses; in production it defaults to 1.
+// How many reverse proxies sit in front (Railway: 2) so rate limits see each user's real IP.
+// TRUST_PROXY may be a number, true/false or a subnet; in production it defaults to 1 hop.
 if (process.env.TRUST_PROXY) {
   const v = process.env.TRUST_PROXY;
   app.set('trust proxy', /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v === 'false' ? false : v);

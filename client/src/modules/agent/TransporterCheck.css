@@ -15,7 +15,7 @@
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
   background: var(--color-primary-soft);
-  color: var(--color-primary-hover);
+  color: var(--color-primary-text);
   font-weight: var(--font-weight-medium);
 }
 
@@ -32,7 +32,7 @@
 .tcheck__ai svg {
   flex-shrink: 0;
   margin-top: 2px;
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .tcheck__list {

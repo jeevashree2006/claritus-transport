@@ -21,6 +21,8 @@ function HomeRedirect() {
 /** A shareable link to one requirement: /requirements/REQ-0069 opens the requirement page for it. */
 function RequirementLink() {
   const { ref } = useParams();
+  // /requirements/new is the create form, not a requirement called "new".
+  if (ref === 'new') return <Navigate to="/requirements?new=1" replace />;
   return <Navigate to={`/requirements?id=${encodeURIComponent(ref)}`} replace />;
 }
 

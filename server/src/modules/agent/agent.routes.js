@@ -91,7 +91,7 @@ webhook.post('/webhook', express.raw({ type: '*/*', limit: '2mb' }), async (req,
 export function mountAgent(app) {
   app.use('/api/whatsapp', webhook);
   if (agentConfig.workerEnabled) agent.startWorker();
-  else console.log('[agent] Worker OFF (AGENT_WORKER=off): another server sends the WhatsApp messages for this database.');
+  else logger.info('[agent] Worker OFF (AGENT_WORKER=off): another server sends the WhatsApp messages for this database.');
 }
 
 /* ------------------------------------------------------------------ screen API (admin) */

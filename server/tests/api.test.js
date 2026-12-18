@@ -91,11 +91,35 @@ describe('sign-in', () => {
     assert.equal(res.status, 400);
   });
 
-  test('is rate limited after 10 failed attempts', async () => {
-    // (runs last in this file: the limit is per IP and these 400s count as failures)
-    let last;
-    for (let i = 0; i < 12; i += 1) last = await post('/api/auth/login', { username: '', password: '' });
-    assert.equal(last.status, 429);
-    assert.match((await last.json()).message, /Too many failed sign-in attempts/);
+  test('locks a username out after 5 wrong passwords, but not other usernames', async () => {
+    const { lockedMinutes, recordFailure, recordSuccess } = await import('../src/utils/loginLimiter.js');
+    const ip = '203.0.113.7';
+    for (let i = 0; i < 4; i += 1) recordFailure(ip, 'lock-test-user');
+    assert.equal(lockedMinutes(ip, 'lock-test-user'), 0);
+    recordFailure(ip, 'lock-test-user');
+    assert.ok(lockedMinutes(ip, 'lock-test-user') > 0);
+    assert.equal(lockedMinutes(ip, 'someone-else'), 0);
+    recordSuccess(ip, 'someone-else');
+  });
+
+});
+
+describe('driver details reader (rules)', () => {
+  test('reads a name and a spaced phone number sent in one message', async () => {
+    const { ruleTripDetails } = await import('../src/modules/agent/agent.reader.js');
+    for (const text of ['Ravi 98765 43210', 'Ravi 9876543210', 'Ravi, 98765-43210', 'Ravi +91 98765 43210']) {
+      const r = ruleTripDetails(text);
+      assert.equal(r.driverName, 'Ravi', text);
+      assert.equal(r.driverMobile, '9876543210', text);
+    }
+  });
+
+  test('keeps what it has when only one part arrives', async () => {
+    const { ruleTripDetails } = await import('../src/modules/agent/agent.reader.js');
+    assert.equal(ruleTripDetails('Ravi').driverMobile, '');
+    assert.equal(ruleTripDetails('98765 43210').driverName, '');
+    const both = ruleTripDetails('98765 43210\nravi');
+    assert.equal(both.driverName, 'ravi');
+    assert.equal(both.driverMobile, '9876543210');
   });
 });

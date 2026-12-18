@@ -74,7 +74,7 @@
 }
 
 .dash-settlement__col--info dt {
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 .dash-settlement__col--danger dt {
   color: var(--color-danger);

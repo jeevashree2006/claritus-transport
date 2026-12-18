@@ -18,7 +18,7 @@ test('wrong password is refused on the sign-in page', async ({ page }) => {
   await expect(page.getByText('Username or password is wrong.')).toBeVisible();
 });
 
-test('a requirement created through the API shows the AI agent card but not the WhatsApp message log', async ({ page, request }) => {
+test('a requirement created through the API does not show the AI agent workflow, but the agent still sends the enquiry', async ({ page, request }) => {
   const headers = await authHeaders(request);
   const ref = await createRequirement(request, headers);
   // the agent still does its work in the background (the enquiry goes out) ...
@@ -30,9 +30,9 @@ test('a requirement created through the API shows the AI agent card but not the 
   await page.goto('/requirements');
   await expect(page.getByText(ref, { exact: true })).toBeVisible();
 
-  // ... its page shows the AI agent card (status and buttons) but NOT the WhatsApp message log (the chat of what was sent)
+  // ... its page does not show the agent's workflow (who was asked, replies, reminders, message log)
   await page.getByText(ref, { exact: true }).click();
   await expect(page.getByRole('heading', { name: new RegExp(`${ref}: Chennai to Bengaluru`) })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'AI agent' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI agent' })).toHaveCount(0);
   await expect(page.getByText(/WhatsApp messages \(\d+\)/)).toHaveCount(0);
 });

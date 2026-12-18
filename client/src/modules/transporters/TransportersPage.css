@@ -161,7 +161,7 @@
 }
 
 .tr-details a {
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .tr-muted {

@@ -30,7 +30,7 @@ export function errorHandler(err, _req, res, _next) {
     return sendError(res, { status: err.statusCode, message: err.message, data: err.details });
   }
 
-  // Unexpected error: log the details on the server. They are shown to the client only when
+  // Unexpected error: log the details on the server (and to Sentry). They are shown to the client only when
   // NODE_ENV=development is set explicitly (an unset NODE_ENV no longer leaks database messages).
   logger.error('[error]', err);
   if (process.env.SENTRY_DSN) Sentry.captureException(err);

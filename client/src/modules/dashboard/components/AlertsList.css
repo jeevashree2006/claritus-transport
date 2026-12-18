@@ -68,7 +68,7 @@
   margin-top: 1px;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  color: var(--color-primary);
+  color: var(--color-primary-text);
   text-decoration: none;
 }
 

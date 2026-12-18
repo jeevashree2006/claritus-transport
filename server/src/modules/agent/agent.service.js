@@ -304,7 +304,7 @@ async function sendOne(m) {
       [attempts, sent.testMode ? 1 : 0, sent.unconfirmed ? UNCONFIRMED_NOTE : null, m.id]
     );
   } catch (error) {
-    console.error(`[agent] Message ${m.id} was sent (WhatsApp id ${sent.id}) but could not be marked as sent: ${error.message}`);
+    logger.error(`[agent] Message ${m.id} was sent (WhatsApp id ${sent.id}) but could not be marked as sent: ${error.message}`);
   }
   return true;
 }
@@ -492,7 +492,7 @@ export async function processIncoming(kind, args, attempt = 0) {
   try {
     return kind === 'media' ? await handleIncomingMedia(args) : await handleIncoming(args);
   } catch (error) {
-    console.error(`[agent:webhook] ${kind} message failed (try ${attempt + 1}): ${error.message}`);
+    logger.error(`[agent:webhook] ${kind} message failed (try ${attempt + 1}): ${error.message}`);
     if (!args?.waId || args.buffer) return null; // test uploads (with a file buffer) aren't retried
     const tries = attempt + 1;
     const retryIn = tries >= INCOMING_TRIES ? null : tries === 1 ? 1 : 5; // minutes; null = give up
@@ -524,7 +524,7 @@ export async function processIncoming(kind, args, attempt = 0) {
         );
       }
     } catch (e) {
-      console.error(`[agent:webhook] could not keep the failed message for a retry: ${e.message}`);
+      logger.error(`[agent:webhook] could not keep the failed message for a retry: ${e.message}`);
     }
     return null;
   }
@@ -1382,7 +1382,7 @@ async function tick() {
       return;
     }
   } catch (error) {
-    console.error(`[agent] worker lock failed: ${error.message}`);
+    logger.error(`[agent] worker lock failed: ${error.message}`);
     lockConn?.release();
     running = false;
     return;
