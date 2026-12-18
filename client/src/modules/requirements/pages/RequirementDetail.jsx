@@ -14,7 +14,7 @@ import {
   ListChecks,
   ShieldCheck,
 } from 'lucide-react';
-import { Alert, Button, Card, EmptyState, Loader, Modal } from '../../../components/ui-kit';
+import { Alert, Button, Card, Collapsible, EmptyState, Loader, Modal } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import DeliveryDocuments from '../../agent/DeliveryDocuments';
 import TransporterCheck from '../../agent/TransporterCheck';
@@ -262,9 +262,9 @@ export default function RequirementDetail({ requirementRef, nav }) {
 
         <div className="req-stack">
           <RoutePlate from={r.from.name} to={r.to.name} distanceKm={r.distanceKm} />
-          <Card title="Done so far" icon={CheckCheck}>
+          <Collapsible title="Done so far" icon={CheckCheck} summary={`${Math.max(r.currentStage - 1, 0)} of 8 steps`}>
             <DoneSoFar requirement={r} />
-          </Card>
+          </Collapsible>
         </div>
       </div>
       )}

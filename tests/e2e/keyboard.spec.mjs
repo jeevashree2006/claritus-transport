@@ -32,6 +32,10 @@ test('Tab reaches the search box, a sort button and a requirement link, each wit
 });
 
 test('the stage filter works from the keyboard and Escape clears the search', async ({ page }) => {
+  const toggle = page.getByRole('button', { name: /^Filters/ });
+  await toggle.focus();
+  await page.keyboard.press('Enter'); // opens the filters
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   const stage = page.getByLabel('Stage', { exact: true });
   await stage.focus();
   await stage.selectOption({ label: 'Quotations' });

@@ -149,11 +149,12 @@
   box-shadow: var(--shadow-sm);
 }
 
-.settings-hub__card--success { --hub-tint: var(--color-success-soft); --hub-ink: var(--color-success-strong); }
-.settings-hub__card--danger  { --hub-tint: var(--color-danger-soft);  --hub-ink: var(--color-danger-strong); }
-.settings-hub__card--warning { --hub-tint: var(--color-warning-soft); --hub-ink: var(--color-warning-strong); }
-.settings-hub__card--info    { --hub-tint: var(--color-info-soft);    --hub-ink: var(--color-info-strong); }
-.settings-hub__card--primary { --hub-tint: var(--color-primary-soft); --hub-ink: var(--color-primary); }
+/* One theme: every settings group uses the same blue tint (the old per-group colours made the page look patchy). */
+.settings-hub__card--success,
+.settings-hub__card--danger,
+.settings-hub__card--warning,
+.settings-hub__card--info,
+.settings-hub__card--primary { --hub-tint: var(--color-primary-soft); --hub-ink: var(--color-primary-text); }
 
 .settings-hub__card-title {
   display: flex;

@@ -286,3 +286,26 @@
 .dashboard .pipeline__steps {
   gap: var(--space-3) 0;
 }
+
+/* Drop sections (Collapsible): closed by default, so the first screen is the overview. */
+.dashboard__drops {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dashboard__recent-link {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-3);
+}
+
+/* The overview row keeps its height: a long alerts list scrolls inside its card, so the first screen stays whole. */
+.dashboard__row > .card:has(.alerts-list) .card__body {
+  max-height: 185px;
+  overflow-y: auto;
+}
+
+.dashboard__row--single {
+  grid-template-columns: minmax(0, 1fr);
+}

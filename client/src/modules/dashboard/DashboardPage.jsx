@@ -8,6 +8,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Banknote,
+  BarChart3,
   CircleCheckBig,
   ClipboardList,
   RefreshCw,
@@ -15,7 +16,7 @@ import {
   Trophy,
   Truck,
 } from 'lucide-react';
-import { Alert, Badge, Button, Card, EmptyState, Select, Table } from '../../components/ui-kit';
+import { Alert, Badge, Button, Card, Collapsible, EmptyState, Select, Table } from '../../components/ui-kit';
 import { ROLES } from '../../config/roles';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
@@ -208,56 +209,8 @@ export default function DashboardPage() {
         />
       </section>
 
-      <div className="dashboard__row">
-        <Card title="Requirements and deliveries" action={periodTag}>
-          <ActivityChart activity={activity} />
-        </Card>
-        <Card title="Trip status" action={periodTag}>
-          {trips > 0 ? (
-            <DonutChart segments={tripStatus.segments} total={trips} totalLabel="Trips" />
-          ) : (
-            <EmptyState icon={Truck} title="No trips booked" description={`No vehicle has been booked for requirements created ${periodLabel}.`} />
-          )}
-        </Card>
-      </div>
-
-      <div className="dashboard__row">
-        {settlement && (
-          <Card title="Settlement" action={periodTag}>
-            {settlement.trips > 0 ? (
-              <SettlementPanel settlement={settlement} />
-            ) : (
-              <EmptyState icon={Banknote} title="No approved rates" description={`No rate has been approved for requirements created ${periodLabel}.`} />
-            )}
-          </Card>
-        )}
-        <Card title="Top transporters" action={periodTag}>
-          {topTransporters.length > 0 ? (
-            <TopTransporters items={topTransporters} />
-          ) : (
-            <EmptyState icon={Trophy} title="No trips yet" description={`Transporters appear here once a vehicle is booked ${periodLabel}.`} />
-          )}
-        </Card>
-      </div>
-
-      <Card title="Requirements by stage" action={periodTag}>
-        <StagePipeline items={requirementsByStage} />
-      </Card>
-
-      <div className="dashboard__row dashboard__row--wide-left">
-        <Card
-          title="Recent requirements"
-          icon={ClipboardList}
-          action={canOpenRecords && <Link to="/requirements">View all</Link>}
-        >
-          <Table
-            columns={REQUIREMENT_COLUMNS}
-            data={recentRequirements}
-            caption="Recent requirements"
-            emptyMessage={`No requirements created ${periodLabel}.`}
-            onRowClick={canOpenRecords ? (row) => navigate(`/requirements?id=${encodeURIComponent(row.id)}`) : undefined}
-          />
-        </Card>
+      {/* Overview first: what needs attention and where the requirements are. The rest opens from the drop sections. */}
+      <div className="dashboard__row dashboard__row--single">
         <Card title="Alerts and exceptions" icon={AlertTriangle}>
           {alerts.length > 0 ? (
             <AlertsList items={canOpenRecords ? alerts : alerts.map(({ to: _to, ...rest }) => rest)} />
@@ -271,6 +224,63 @@ export default function DashboardPage() {
             </div>
           )}
         </Card>
+      </div>
+
+      <div className="dashboard__drops">
+        <Collapsible title="Requirements by stage" icon={ClipboardList} summary={`${requirementsByStage.reduce((n, x) => n + (x.count || 0), 0)} requirements`}>
+          <StagePipeline items={requirementsByStage} />
+        </Collapsible>
+
+        <Collapsible title="Requirements and trips" icon={BarChart3} summary={`${kpis.requirements} created, ${trips} trips ${periodLabel}`}>
+          <div className="dashboard__row">
+            <Card title="Requirements and deliveries" action={periodTag}>
+              <ActivityChart activity={activity} />
+            </Card>
+            <Card title="Trip status" action={periodTag}>
+              {trips > 0 ? (
+                <DonutChart segments={tripStatus.segments} total={trips} totalLabel="Trips" />
+              ) : (
+                <EmptyState icon={Truck} title="No trips booked" description={`No vehicle has been booked for requirements created ${periodLabel}.`} />
+              )}
+            </Card>
+          </div>
+        </Collapsible>
+
+        <Collapsible title="Settlement and top transporters" icon={Banknote} summary={`${topTransporters.length} transporters`}>
+          <div className="dashboard__row">
+            {settlement && (
+              <Card title="Settlement" action={periodTag}>
+                {settlement.trips > 0 ? (
+                  <SettlementPanel settlement={settlement} />
+                ) : (
+                  <EmptyState icon={Banknote} title="No approved rates" description={`No rate has been approved for requirements created ${periodLabel}.`} />
+                )}
+              </Card>
+            )}
+            <Card title="Top transporters" action={periodTag}>
+              {topTransporters.length > 0 ? (
+                <TopTransporters items={topTransporters} />
+              ) : (
+                <EmptyState icon={Trophy} title="No trips yet" description={`Transporters appear here once a vehicle is booked ${periodLabel}.`} />
+              )}
+            </Card>
+          </div>
+        </Collapsible>
+
+        <Collapsible title="Recent requirements" icon={ClipboardList} summary={`${recentRequirements.length} shown`}>
+          <div className="dashboard__recent-link">
+            {canOpenRecords && <Link to="/requirements">View all requirements</Link>}
+          </div>
+        <>
+          <Table
+            columns={REQUIREMENT_COLUMNS}
+            data={recentRequirements}
+            caption="Recent requirements"
+            emptyMessage={`No requirements created ${periodLabel}.`}
+            onRowClick={canOpenRecords ? (row) => navigate(`/requirements?id=${encodeURIComponent(row.id)}`) : undefined}
+          />
+        </>
+        </Collapsible>
       </div>
 
       <p className="dashboard__note">

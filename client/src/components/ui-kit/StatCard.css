@@ -12,13 +12,14 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* One theme: only a problem (danger) is shown in its own colour. */
 .stat-card--success {
-  --tone: var(--color-success);
-  --tone-soft: var(--color-success-soft);
+  --tone: var(--color-primary);
+  --tone-soft: var(--color-primary-soft);
 }
 .stat-card--warning {
-  --tone: var(--color-warning);
-  --tone-soft: var(--color-warning-soft);
+  --tone: var(--color-primary);
+  --tone-soft: var(--color-primary-soft);
 }
 .stat-card--danger {
   --tone: var(--color-danger);
