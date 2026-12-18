@@ -8,6 +8,7 @@ import useStageSubmit from '../../hooks/useStageSubmit';
 import { parseAmount, rateError } from '../../utils/format';
 import { requirementsService } from '../../services/requirementsService';
 import useAgentQuotes, { agentQuoteHint, agentQuoteValue } from '../../../agent/useAgentQuotes';
+import OtherTransporters from './OtherTransporters';
 import './StageForms.css';
 
 export default function QuotationsForm({ requirement, onSaved }) {
@@ -44,10 +45,13 @@ export default function QuotationsForm({ requirement, onSaved }) {
 
   return (
     <form className="stage-form" onSubmit={handleSubmit} noValidate>
-      <p className="stage-form__intro">
-        Enter each quote for {requirement.vehicleType.name}, including all charges. Leave it blank if the transporter
-        didn’t reply.
-      </p>
+      <div className="stage-form__top">
+        <p className="stage-form__intro">
+          Enter each quote for {requirement.vehicleType.name}, including all charges. Leave it blank if the transporter
+          didn’t reply.
+        </p>
+        <OtherTransporters requirement={requirement} />
+      </div>
       {error && <Alert tone="danger">{error}</Alert>}
 
       <div className="stage-form__grid">

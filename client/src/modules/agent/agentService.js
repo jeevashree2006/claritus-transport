@@ -18,6 +18,18 @@ export const agentService = {
     return data.data.agent;
   },
 
+  /** Quotations step: active transporters with WhatsApp who were not sent the enquiry yet. */
+  async otherTransporters(ref) {
+    const { data } = await api.get(`${base(ref)}/other-transporters`);
+    return data.data.transporters;
+  },
+
+  /** Quotations step: send the same WhatsApp enquiry to more transporters. Returns { added, message }. */
+  async invite(ref, transporterIds) {
+    const { data } = await api.post(`${base(ref)}/invite`, { transporterIds });
+    return { ...data.data, message: data.message };
+  },
+
   /** Remind everybody who hasn't replied yet. */
   async remind(ref) {
     const { data } = await api.post(`${base(ref)}/remind`);

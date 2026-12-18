@@ -203,6 +203,101 @@ export async function startEnquiry(ref, { userId = null } = {}) {
   }
 }
 
+/* ------------------------------------------------------------------ 1b. more transporters (Quotations step) */
+
+/**
+ * Transporters who were NOT sent the enquiry, for the "Other transporters" list on the Quotations step.
+ * Active, with a WhatsApp number; those who did this route before first, then by total trips.
+ */
+export async function listOtherTransporters(ref) {
+  const r = await loadRequirement(pool, ref);
+  const [rows] = await pool.query(
+    `SELECT t.id, t.name, t.city,
+            COALESCE(rt.trips, 0) AS routeTrips, COALESCE(al.trips, 0) AS allTrips
+       FROM transporters t
+       LEFT JOIN (
+         SELECT b.transporter_id, COUNT(*) AS trips
+           FROM requirement_bookings b JOIN requirements q ON q.id = b.requirement_id
+          WHERE (q.from_location_id = ? AND q.to_location_id = ?) OR (q.from_location_id = ? AND q.to_location_id = ?)
+          GROUP BY b.transporter_id
+       ) rt ON rt.transporter_id = t.id
+       LEFT JOIN (SELECT transporter_id, COUNT(*) AS trips FROM requirement_bookings GROUP BY transporter_id) al
+              ON al.transporter_id = t.id
+      WHERE t.is_active = 1 AND t.whatsapp IS NOT NULL AND TRIM(t.whatsapp) <> ''
+        AND t.id NOT IN (SELECT transporter_id FROM requirement_enquiry_recipients WHERE requirement_id = ?)
+      ORDER BY routeTrips DESC, allTrips DESC, t.name`,
+    [r.from_location_id, r.to_location_id, r.to_location_id, r.from_location_id, r.id]
+  );
+  return rows.map((t) => ({
+    id: t.id,
+    name: t.name,
+    city: t.city || '',
+    routeTrips: Number(t.routeTrips),
+    allTrips: Number(t.allTrips),
+  }));
+}
+
+/**
+ * The admin adds transporters at the Quotations step: they are recorded as enquiry recipients
+ * (so their quote can be saved) and the AI agent sends them the same WhatsApp enquiry.
+ * Their replies then show in the Quotations step like everyone else's.
+ */
+export async function inviteMoreTransporters(ref, transporterIds, userId) {
+  const r = await loadRequirement(pool, ref);
+  if (r.status !== 'open' || r.current_stage !== STAGE.QUOTATIONS) {
+    throw new AppError('More transporters can be asked only at the Quotations step.', 409);
+  }
+  const ids = [...new Set((Array.isArray(transporterIds) ? transporterIds : []).map(Number))].filter(
+    (n) => Number.isInteger(n) && n > 0
+  );
+  if (!ids.length) throw new AppError('Choose at least one transporter.', 400);
+  if (ids.length > 20) throw new AppError('Choose up to 20 transporters at a time.', 400);
+
+  const [found] = await pool.query(
+    `SELECT t.id, t.name FROM transporters t
+      WHERE t.id IN (?) AND t.is_active = 1 AND t.whatsapp IS NOT NULL AND TRIM(t.whatsapp) <> ''
+        AND t.id NOT IN (SELECT transporter_id FROM requirement_enquiry_recipients WHERE requirement_id = ?)`,
+    [ids, r.id]
+  );
+  if (found.length !== ids.length) {
+    throw new AppError('One of the chosen transporters was already asked, is inactive or has no WhatsApp number.', 400);
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const sentAt = new Date();
+    await conn.query(
+      'INSERT INTO requirement_enquiry_recipients (requirement_id, transporter_id, sent_by, sent_at) VALUES ?',
+      [found.map((t) => [r.id, t.id, userId, sentAt])]
+    );
+    const [[{ last }]] = await conn.query(
+      "SELECT COALESCE(MAX(pick_order), 0) AS last FROM agent_contacts WHERE requirement_id = ? AND purpose = 'quote'",
+      [r.id]
+    );
+    for (const [i, t] of found.entries()) {
+      const [res] = await conn.query(
+        `INSERT INTO agent_contacts (requirement_id, transporter_id, purpose, pick_order, reason, last_asked_at)
+         VALUES (?, ?, 'quote', ?, ?, NOW())`,
+        [r.id, t.id, Number(last) + i + 1, 'Added by the admin at the Quotations step']
+      );
+      await chat.openQuoteConversation(conn, { contactId: res.insertId, r, transporterId: t.id });
+    }
+    await conn.query(
+      `INSERT INTO requirement_history (requirement_id, stage, action, message, created_by) VALUES (?, ?, ?, ?, ?)`,
+      [r.id, STAGE.QUOTATIONS, 'enquiry_sent_more', `Enquiry also sent to ${found.map((t) => t.name).join(', ')} (added by the admin)`.slice(0, 500), userId]
+    );
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
+  kickWorker();
+  return { added: found.map((t) => ({ id: t.id, name: t.name })) };
+}
+
 /* ------------------------------------------------------------------ 2. sending (queue + retries) */
 
 export async function hasOpenWindow(transporterId) {

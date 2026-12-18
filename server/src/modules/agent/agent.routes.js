@@ -117,6 +117,23 @@ router.post(
   asyncHandler(async (req, res) => view(res, await agent.startManually(req.params.ref, req.user.id), 'The AI agent sent the enquiry.'))
 );
 
+// Quotations step: transporters not asked yet, and asking more of them on WhatsApp.
+router.get(
+  '/requirements/:ref/other-transporters',
+  asyncHandler(async (req, res) =>
+    sendSuccess(res, { data: { transporters: await agent.listOtherTransporters(req.params.ref) } })
+  )
+);
+
+router.post(
+  '/requirements/:ref/invite',
+  asyncHandler(async (req, res) => {
+    const result = await agent.inviteMoreTransporters(req.params.ref, req.body?.transporterIds, req.user.id);
+    const names = result.added.map((t) => t.name).join(', ');
+    return sendSuccess(res, { data: result, message: `Enquiry sent on WhatsApp to ${names}.` });
+  })
+);
+
 router.post(
   '/requirements/:ref/remind',
   asyncHandler(async (req, res) => view(res, await agent.remindNow(req.params.ref), 'Reminder sent.'))

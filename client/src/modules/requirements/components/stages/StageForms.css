@@ -210,3 +210,142 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+
+/* ---- Quotations: ask other transporters --------------------------------------- */
+.stage-form__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.stage-form__top .stage-form__intro {
+  flex: 1;
+  margin: 0;
+}
+
+/* "+ Other transporters": top right of the Quotations step; the success note sits under it. */
+.other-transporters {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  max-width: 60%;
+}
+
+.other-transporters__intro,
+.other-transporters__empty {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.other-transporters__intro {
+  margin: 0 0 var(--space-3);
+}
+
+.other-transporters__list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.other-transporters__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.other-transporters__item:hover {
+  background: var(--color-hover);
+}
+
+.other-transporters__item--on {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.other-transporters__item input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+}
+
+.other-transporters__name {
+  display: flex;
+  flex-direction: column;
+  font-weight: var(--font-weight-semibold);
+}
+
+.other-transporters__name small {
+  font-weight: normal;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* The "+ Other transporters" button: a soft brand pill with a filled plus. */
+.other-transporters__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, var(--color-primary-soft), var(--color-surface));
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  transition: box-shadow var(--transition-base), transform var(--transition-base), border-color var(--transition-base);
+}
+
+.other-transporters__add:hover {
+  border-color: var(--color-primary);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--color-primary) 25%, transparent);
+  transform: translateY(-1px);
+}
+
+.other-transporters__add:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+}
+
+.other-transporters__plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brand-gradient-from), var(--brand-gradient-to));
+  color: #fff;
+  transition: transform var(--transition-base);
+}
+
+.other-transporters__add:hover .other-transporters__plus {
+  transform: rotate(90deg);
+}
+
+.other-transporters__add-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.other-transporters__add-text small {
+  font-size: 11px;
+  font-weight: normal;
+  color: var(--color-text-muted);
+}
