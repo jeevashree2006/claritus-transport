@@ -107,7 +107,7 @@
   background:
     radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.22), transparent 45%),
     linear-gradient(120deg, var(--box-from) 0%, var(--box-to) 100%);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--box-to) 30%, transparent);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--box-from) 22%, transparent);
   overflow: hidden;
 }
 

@@ -44,7 +44,7 @@ export default function ThemePicker({ value, onChange, disabled, labelId }) {
             </span>
             <span className="theme-picker__label">
               {t.label}
-              {t.value === 'charcoal' && <span className="theme-picker__default">Default</span>}
+              {t.value === 'blue' && <span className="theme-picker__default">Default</span>}
             </span>
             <span className="theme-picker__note">{t.note}</span>
           </button>
