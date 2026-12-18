@@ -40,6 +40,16 @@
   gap: var(--space-1);
 }
 
+/* Long unbroken text (a WhatsApp media id, a URL) wraps inside its own column instead of running under the next one. */
+.audit-log__table .table td {
+  overflow-wrap: anywhere;
+}
+
+.audit-log__action > span {
+  max-width: 100%;
+  min-width: 0;
+}
+
 .audit-log__record-link {
   font-weight: var(--font-weight-semibold);
   color: var(--color-primary-text);
