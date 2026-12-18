@@ -269,3 +269,25 @@
 .req-page--detail .req-tab {
   padding: var(--space-2) var(--space-3);
 }
+
+/* Search row under the Filters: the search box takes the width, Export and refresh on its right. */
+.req-toolbar--search .req-toolbar__tools {
+  width: 100%;
+  flex-wrap: nowrap;
+}
+.req-toolbar--search .req-search {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+/* Filters button in line with the tabs, on the right; the opened fields and the chips take full rows below. */
+.req-toolbar .req-filterbar {
+  display: contents;
+}
+.req-toolbar .req-filterbar__toggle {
+  margin-left: auto;
+}
+.req-toolbar .req-filterbar__fields,
+.req-toolbar .req-chips {
+  flex: 1 1 100%;
+}
