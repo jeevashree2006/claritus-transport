@@ -1,4 +1,4 @@
-// Overview first: the dashboard shows the key figures and alerts, and the rest opens from drop sections.
+// Overview first: the dashboard shows the key figures, and the rest opens from drop sections (alerts are in the bell).
 import { expect, test } from '@playwright/test';
 import { ADMIN } from './helpers.mjs';
 
@@ -10,9 +10,8 @@ test.beforeEach(async ({ page }) => {
   await expect(page).toHaveURL(/\/dashboard/);
 });
 
-test('the key figures and alerts are shown, the details are in closed drop sections', async ({ page }) => {
+test('the key figures are shown, the details are in closed drop sections', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Key figures' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Alerts and exceptions' })).toBeVisible();
   for (const name of ['Requirements by stage', 'Requirements and trips', 'Settlement and top transporters', 'Recent requirements']) {
     await expect(page.getByRole('button', { name: new RegExp(name) })).toHaveAttribute('aria-expanded', 'false');
   }

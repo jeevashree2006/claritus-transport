@@ -36,8 +36,10 @@ export default function SignedInBanner({ user }) {
       <div className="signed-in__text">
         <h2 className="signed-in__hello">Hello, {firstName}</h2>
         <p className="signed-in__role">
-          <span className="signed-in__badge">{roleLabel}</span>
-          {info.text}
+          <span className="signed-in__badge">
+            <Icon size={12} strokeWidth={2.5} aria-hidden="true" />
+            {roleLabel}
+          </span>
         </p>
       </div>
       <p className="signed-in__date">

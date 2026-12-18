@@ -12,7 +12,6 @@ import {
   CircleCheckBig,
   ClipboardList,
   RefreshCw,
-  ShieldCheck,
   Trophy,
   Truck,
 } from 'lucide-react';
@@ -21,7 +20,6 @@ import { ROLES } from '../../config/roles';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
 import ActivityChart from './components/ActivityChart';
-import AlertsList from './components/AlertsList';
 import DashboardSkeleton from './components/DashboardSkeleton';
 import DonutChart from './components/DonutChart';
 import KpiCard from './components/KpiCard';
@@ -137,7 +135,7 @@ export default function DashboardPage() {
     );
   }
 
-  const { kpis, tripStatus, requirementsByStage, recentRequirements, alerts } = data;
+  const { kpis, tripStatus, requirementsByStage, recentRequirements } = data;
   // Added fields – fall back gracefully if an older server does not send them.
   const settlement = data.settlement;
   const topTransporters = data.topTransporters || [];
@@ -209,23 +207,7 @@ export default function DashboardPage() {
         />
       </section>
 
-      {/* Overview first: what needs attention and where the requirements are. The rest opens from the drop sections. */}
-      <div className="dashboard__row dashboard__row--single">
-        <Card title="Alerts and exceptions" icon={AlertTriangle}>
-          {alerts.length > 0 ? (
-            <AlertsList items={canOpenRecords ? alerts : alerts.map(({ to: _to, ...rest }) => rest)} />
-          ) : (
-            <div className="dashboard__all-clear">
-              <span className="dashboard__all-clear-icon" aria-hidden="true">
-                <ShieldCheck size={24} />
-              </span>
-              <p className="dashboard__all-clear-title">All clear</p>
-              <p className="dashboard__all-clear-text">Nothing needs attention right now.</p>
-            </div>
-          )}
-        </Card>
-      </div>
-
+      {/* Overview first: the key figures above; everything else opens from the drop sections. Alerts are only in the bell (top bar). */}
       <div className="dashboard__drops">
         <Collapsible title="Requirements by stage" icon={ClipboardList} summary={`${requirementsByStage.reduce((n, x) => n + (x.count || 0), 0)} requirements`}>
           <StagePipeline items={requirementsByStage} />
@@ -271,7 +253,6 @@ export default function DashboardPage() {
           <div className="dashboard__recent-link">
             {canOpenRecords && <Link to="/requirements">View all requirements</Link>}
           </div>
-        <>
           <Table
             columns={REQUIREMENT_COLUMNS}
             data={recentRequirements}
@@ -279,16 +260,8 @@ export default function DashboardPage() {
             emptyMessage={`No requirements created ${periodLabel}.`}
             onRowClick={canOpenRecords ? (row) => navigate(`/requirements?id=${encodeURIComponent(row.id)}`) : undefined}
           />
-        </>
         </Collapsible>
       </div>
-
-      <p className="dashboard__note">
-        Cards, trip status, settlement, top transporters, stages and recent requirements cover requirements created{' '}
-        {periodLabel}; card trend lines show them by creation date. Alerts cover
-        every open requirement. A vehicle counts as delayed when it is not loaded {data.lateAfterMinutes} minutes after
-        its expected reporting time (Settings › Trips & Follow-up).
-      </p>
     </div>
   );
 }
