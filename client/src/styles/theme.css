@@ -59,8 +59,8 @@
   --color-menu-accent: #8fc0ff; /* current page's icon and bar, the little truck */
   --color-page-tint: transparent; /* brand tint fading into the page from the top bar and menu */
   --color-page-top: #dee5ef; /* the bg with a 7% wash of the menu blue */ /* page background at the top, fading to --color-bg */
-  --brand-gradient-from: #2f6bff; /* greeting box, avatar, role badge */
-  --brand-gradient-to: #6a4cff;
+  --brand-gradient-from: #1a4fb0; /* greeting box, avatar, role badge */
+  --brand-gradient-to: #3d86f5;
   /* The Settings > Theme section swaps these values at run time (src/theme/themes.js). */
   --color-menu-hover: rgba(255, 255, 255, 0.09);
 
