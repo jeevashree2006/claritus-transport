@@ -102,6 +102,28 @@ export default function RequirementDetail({ requirementRef, nav }) {
     };
   }, [requirementRef]);
 
+  // The AI agent moves a requirement on by itself: Enquiry -> Quotations when the enquiry is sent, and
+  // Quotations -> Rate approval when every transporter has answered. Watch for that, so the page follows
+  // without a reload. Only a change of step replaces the data, so nothing being typed is lost.
+  const watchedStage = requirement && requirement.status === 'open' ? requirement.currentStage : null;
+  useEffect(() => {
+    if (watchedStage !== 2 && watchedStage !== 3) return undefined;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      requirementsService
+        .get(requirementRef)
+        .then((fresh) => {
+          if (!cancelled && fresh.currentStage !== watchedStage) handleSaved(fresh);
+        })
+        .catch(() => {}); // a missed check is retried in a few seconds
+    }, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [watchedStage, requirementRef, handleSaved]);
+
   const back = (
     <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={nav.toList} className="req-back">
       All requirements
