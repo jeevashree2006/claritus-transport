@@ -290,13 +290,17 @@ Is that the right rate?`,
     body: (lang) => (lang === 'ta' ? 'போட்டோ வந்துடுச்சு 👍\nசெக் பண்ணிட்டு சொல்றோம்.' : 'Got the photo 👍\nWe will check it and tell you.'),
   },
   podRejected: {
-    template: true, // sent as a POD request, so it uses the POD request template when the chat window is closed
-    templateKind: 'pod_request',
+    template: true, // own template, so the transporter is told the POD was rejected and why
     body: (lang, r, note) =>
       lang === 'ta'
         ? `இந்த போட்டோ ஏத்துக்க முடியல 😕${note ? `\nகாரணம்: ${note}` : ''}\n${route(r, 'ta')} · ${r.requirement_no}\nசீல், கையெழுத்து தெளிவா தெரியற மாதிரி மறுபடி அனுப்புங்க 📸`
         : `We couldn't accept this photo 😕${note ? `\nReason: ${note}` : ''}\n${route(r, 'en')} · ${r.requirement_no}\nPlease send it again with the stamp and signature clearly visible 📸`,
-    params: (lang, r) => [r.requirement_no, route(r, lang)],
+    // Template variables can't be empty or contain line breaks.
+    params: (lang, r, note) => [
+      r.requirement_no,
+      route(r, lang),
+      String(note || '').replace(/\s+/g, ' ').trim().slice(0, 300) || (lang === 'ta' ? 'தெளிவா தெரியல' : 'it was not clear'),
+    ],
     interactive: (lang) => buttons(lang, 'pod_again', 'call_me'),
   },
   podVerified: {

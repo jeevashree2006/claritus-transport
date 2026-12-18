@@ -32,6 +32,7 @@ export const agentConfig = {
       reminder: str('WHATSAPP_TEMPLATE_REMINDER', 'transport_enquiry_reminder'),
       trip_request: str('WHATSAPP_TEMPLATE_TRIP_DETAILS', 'transport_trip_details'),
       pod_request: str('WHATSAPP_TEMPLATE_POD_REQUEST', 'transport_pod_request'),
+      pod_rejected: str('WHATSAPP_TEMPLATE_POD_REJECTED', 'transport_pod_rejected'),
     },
     webhookVerifyToken: str('WHATSAPP_WEBHOOK_VERIFY_TOKEN'),
     appSecret: str('WHATSAPP_APP_SECRET'),

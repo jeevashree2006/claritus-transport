@@ -139,6 +139,29 @@ Please take a photo of the signed and stamped received copy and send it here �
 ```
 Quick replies: `📸 Sending now` · `🕘 Tomorrow`
 
+## 6. `transport_pod_rejected` (setting `WHATSAPP_TEMPLATE_POD_REJECTED`)
+
+Sent when the admin rejects a POD. Variables: `{{1}}` requirement no · `{{2}}` route · `{{3}}` reason
+(the admin's note; "it was not clear" / "தெளிவா தெரியல" when they gave none)
+
+Tamil (ta)
+```
+இந்த போட்டோ ஏத்துக்க முடியல 😕
+காரணம்: {{3}}
+{{2}} · {{1}}
+சீல், கையெழுத்து தெளிவா தெரியற மாதிரி மறுபடி அனுப்புங்க 📸
+```
+Quick replies: `📸 மறுபடி அனுப்பறேன்` · `📞 கால் பண்ணுங்க`
+
+English (en)
+```
+We couldn't accept this photo 😕
+Reason: {{3}}
+{{2}} · {{1}}
+Please send it again with the stamp and signature clearly visible 📸
+```
+Quick replies: `📸 Send again` · `📞 Call me`
+
 ---
 
 ## Who transporters are told to call

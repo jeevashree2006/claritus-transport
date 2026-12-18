@@ -4,7 +4,7 @@
  *  - Quotations:   replies read by the agent, ranked lowest quote first; "No reply arrived" + reminders;
  *                  the admin approves one manually
  *  - Booking:      vehicle and driver details the approved transporter sent on WhatsApp; booked automatically once complete
- *  - Delivery:     not here - the POD upload section (DeliveryDocuments) sits inside the Step 7 form, above "POD number"
+ *  - Delivery:     not here - the POD upload section (DeliveryDocuments) is in the requirement's AI agent tab at Step 7
  * Trip follow-up and later steps are unchanged (the card is hidden there).
  * The agent's workflow (who was asked, replies, reminders, WhatsApp message log) is deliberately NOT shown on the page.
  * It still runs in the background. Only two things stay visible: this card at the Enquiry step (to send the enquiry with the
@@ -36,7 +36,6 @@ import {
   rateError as rateLimitError,
 } from '../requirements/utils/format';
 import { agentService } from './agentService';
-import TransporterCheck from './TransporterCheck';
 import useVetting, { needsReason, vettingFor } from './useVetting';
 import './AgentPanel.css';
 
@@ -138,8 +137,6 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
     </span>
   );
 
-  const showCheck = stage === STAGE.QUOTATIONS || stage === STAGE.RATE_APPROVAL;
-
   return (
     <>
     {/* The agent's progress (who was asked, replies, reminders) is NOT shown on the page; the agent still does all of it in
@@ -219,7 +216,6 @@ export default function AgentPanel({ requirement, onSaved, onChanged }) {
       )}
     </Card>
     )}
-    {showCheck && <TransporterCheck vetting={vetting} />}
     </>
   );
 }

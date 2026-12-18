@@ -577,7 +577,7 @@ async function retryIncoming() {
       const [[replied]] = m.contact_id
         ? await pool.query(
             `SELECT id FROM agent_messages WHERE direction = 'out' AND contact_id = ? AND created_at >= ?
-                AND kind NOT IN ('enquiry', 'reminder', 'trip_request', 'pod_request', 'language') LIMIT 1`,
+                AND kind NOT IN ('enquiry', 'reminder', 'trip_request', 'pod_request', 'pod_rejected', 'language') LIMIT 1`,
             [m.contact_id, m.created_at]
           )
         : await pool.query(
@@ -1014,10 +1014,10 @@ async function requestPods() {
         AND (ar.status IS NULL OR ar.status <> 'skipped')
         AND t.whatsapp IS NOT NULL AND TRIM(t.whatsapp) <> ''
         AND NOT EXISTS (SELECT 1 FROM agent_documents d WHERE d.requirement_id = r.id AND d.review_status IN ('pending','verified'))
-        AND NOT EXISTS (SELECT 1 FROM agent_messages pm WHERE pm.requirement_id = r.id AND pm.direction = 'out' AND pm.kind = 'pod_request'
+        AND NOT EXISTS (SELECT 1 FROM agent_messages pm WHERE pm.requirement_id = r.id AND pm.direction = 'out' AND pm.kind IN ('pod_request', 'pod_rejected')
               AND pm.created_at > NOW() - INTERVAL ? MINUTE
               AND NOT EXISTS (SELECT 1 FROM agent_documents d2 WHERE d2.requirement_id = r.id AND d2.review_status = 'rejected' AND d2.reviewed_at > pm.created_at))
-        AND (SELECT COUNT(*) FROM agent_messages pm WHERE pm.requirement_id = r.id AND pm.direction = 'out' AND pm.kind = 'pod_request'
+        AND (SELECT COUNT(*) FROM agent_messages pm WHERE pm.requirement_id = r.id AND pm.direction = 'out' AND pm.kind IN ('pod_request', 'pod_rejected')
               AND NOT EXISTS (SELECT 1 FROM agent_documents d3 WHERE d3.requirement_id = r.id AND d3.review_status = 'rejected' AND d3.reviewed_at > pm.created_at)) <= ?
       ORDER BY r.id
       LIMIT 50`,
@@ -1026,7 +1026,7 @@ async function requestPods() {
   for (const row of rows) {
     const [[asked]] = await pool.query(
       `SELECT COUNT(*) AS n, MAX(created_at) AS lastAt, (MAX(created_at) <= NOW() - INTERVAL ? MINUTE) AS due
-         FROM agent_messages WHERE requirement_id = ? AND direction = 'out' AND kind = 'pod_request'
+         FROM agent_messages WHERE requirement_id = ? AND direction = 'out' AND kind IN ('pod_request', 'pod_rejected')
           AND (? IS NULL OR created_at >= ?)`,
       [agentConfig.tripReminderAfterMinutes, row.id, row.lastRejected, row.lastRejected]
     );
@@ -1140,7 +1140,7 @@ export async function reviewDocument(ref, documentId, { status, note }, userId) 
   const t = await bookedTransporter(r.id);
   if (t?.whatsapp && (d.source === 'whatsapp' || (await agentHandles(r.id)))) {
     if (status === 'rejected') {
-      await chat.notify(pool, { r, transporterId: t.id, key: 'podRejected', kind: 'pod_request', args: [r, note] });
+      await chat.notify(pool, { r, transporterId: t.id, key: 'podRejected', kind: 'pod_rejected', args: [r, note] });
       await addHistory(pool, r, STAGE.DELIVERY, 'agent_pod_request', `Asked ${t.name} on WhatsApp for a correct POD`);
     } else if (d.review_status !== 'verified') {
       await chat.notify(pool, { r, transporterId: t.id, key: 'podVerified', kind: 'ack' });
@@ -1567,7 +1567,7 @@ export async function getAgentView(ref) {
     minQuoteAmount: agentConfig.minQuoteAmount,
     // WhatsApp POD requests at the Delivery step (incl. reminders and requests after a rejection)
     podRequests: log
-      .filter((m) => m.direction === 'out' && m.kind === 'pod_request')
+      .filter((m) => m.direction === 'out' && (m.kind === 'pod_request' || m.kind === 'pod_rejected'))
       .map((m) => ({ at: m.at, status: m.status, transporter: m.transporter })),
     podReminder: { afterMinutes: agentConfig.tripReminderAfterMinutes, max: agentConfig.maxReminders },
     documents: docs.map((d) => ({
