@@ -22,7 +22,7 @@ export default function Sidebar({ open, onClose }) {
       aria-label="Main navigation"
     >
       <div className="sidebar__brand">
-        <Logo variant="full" className="sidebar__logo sidebar__logo--full" />
+        <Logo variant="full" crispTagline className="sidebar__logo sidebar__logo--full" />
         <Logo variant="mark" className="sidebar__logo sidebar__logo--mark" />
         <Button
           variant="ghost"

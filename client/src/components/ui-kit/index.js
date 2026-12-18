@@ -11,7 +11,7 @@ export { EmptyState } from './EmptyState';
 export { FormSection } from './FormSection';
 export { Input } from './Input';
 export { Loader } from './Loader';
-export { Logo, LOGO_MARK_SRC, LOGO_SRC } from './Logo';
+export { Logo, LOGO_MARK_SRC, LOGO_NOTAG_SRC, LOGO_SRC } from './Logo';
 export { Modal } from './Modal';
 export { PageHeader } from './PageHeader';
 export { Pagination } from './Pagination';

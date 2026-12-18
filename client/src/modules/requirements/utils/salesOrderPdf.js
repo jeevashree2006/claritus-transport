@@ -13,8 +13,8 @@ const SOFT = [238, 241, 246]; // --color-neutral-soft
 const BG = [247, 247, 250]; // --color-bg
 
 /**
- * The official logo has a black background; on screen it is blended onto the navy header.
- * Do the same on a canvas so the PDF header looks identical. Resolves null if it can't load.
+ * The logo (sharp SVG, transparent background) drawn onto the navy header on a canvas,
+ * so the PDF header matches the screen. Resolves null if it can't load.
  */
 function logoOnNavy() {
   return new Promise((resolve) => {
@@ -28,8 +28,7 @@ function logoOnNavy() {
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = `rgb(${NAVY.join(',')})`;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.globalCompositeOperation = 'lighten';
-      ctx.filter = 'contrast(1.25) brightness(1.1)';
+      // The sharp SVG logo has a transparent background: draw it straight onto the navy band.
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       resolve({ url: canvas.toDataURL('image/jpeg', 0.92), ratio: img.naturalWidth / img.naturalHeight });
     };
