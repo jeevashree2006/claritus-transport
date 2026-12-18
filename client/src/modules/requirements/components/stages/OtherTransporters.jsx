@@ -1,10 +1,10 @@
 /**
  * Quotations step: "Other transporters". The AI agent asks only the usual transporters (those who did
- * this route before). Here the admin can tick anyone else - a new transporter, say - and send them the
- * same WhatsApp enquiry. Their quote then shows in the Quotations form like everyone else's.
+ * this route before). Here the admin adds anyone else - a new transporter, say - with one click on "Add":
+ * the same WhatsApp enquiry is sent to them at once and their name appears in the Quotations form.
  */
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { Plus, Send } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { Alert, Button, Modal, SearchInput } from '../../../../components/ui-kit';
 import { getErrorMessage } from '../../../../services/api';
 import { agentService } from '../../../agent/agentService';
@@ -24,9 +24,8 @@ export default function OtherTransporters({ requirement }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState(null);
   const [loadError, setLoadError] = useState('');
-  const [picked, setPicked] = useState(() => new Set());
   const [query, setQuery] = useState('');
-  const [sending, setSending] = useState(false);
+  const [addingId, setAddingId] = useState(null);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
 
@@ -49,34 +48,26 @@ export default function OtherTransporters({ requirement }) {
     return (list || []).filter((t) => !q || `${t.name} ${t.city}`.toLowerCase().includes(q));
   }, [list, query]);
 
-  const toggle = (id) =>
-    setPicked((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
   const close = () => {
-    if (sending) return;
+    if (addingId) return;
     setOpen(false);
-    setPicked(new Set());
     setQuery('');
     setError('');
   };
 
-  const send = async () => {
-    setSending(true);
+  // One click: the enquiry goes out on WhatsApp now and the transporter gets a quote field in this step.
+  const add = async (t) => {
+    setAddingId(t.id);
     setError('');
     try {
-      const result = await agentService.invite(ref, [...picked]);
+      const result = await agentService.invite(ref, [t.id]);
       setDone(result.message);
-      setSending(false);
-      close();
-      reload?.(); // the new transporters get a quote field
+      setList((prev) => (prev || []).filter((x) => x.id !== t.id));
+      reload?.();
     } catch (e) {
       setError(getErrorMessage(e));
-      setSending(false);
+    } finally {
+      setAddingId(null);
     }
   };
 
@@ -99,27 +90,23 @@ export default function OtherTransporters({ requirement }) {
           <small>Ask someone new</small>
         </span>
       </button>
-      {done && <Alert tone="success">{done}</Alert>}
+      {done && !open && <Alert tone="success">{done}</Alert>}
 
       {open && (
         <Modal
           title="Ask other transporters"
           onClose={close}
           footer={
-            <>
-              <Button type="button" variant="ghost" onClick={close} disabled={sending}>
-                Cancel
-              </Button>
-              <Button type="button" icon={Send} onClick={send} loading={sending} disabled={!picked.size}>
-                {picked.size ? `Send enquiry to ${plural(picked.size, 'transporter')}` : 'Send enquiry'}
-              </Button>
-            </>
+            <Button type="button" onClick={close} disabled={Boolean(addingId)}>
+              Done
+            </Button>
           }
         >
           <p className="other-transporters__intro">
-            These transporters were not sent the enquiry for {ref}. Tick the ones to ask; the AI agent sends them the
-            same WhatsApp message and their quote shows here when they reply.
+            These transporters were not sent the enquiry for {ref}. Press + Add: the AI agent sends them the same
+            WhatsApp enquiry straight away and their name appears in the Quotations list.
           </p>
+          {done && <Alert tone="success">{done}</Alert>}
           {error && <Alert tone="danger">{error}</Alert>}
           {loadError && <Alert tone="danger">{loadError}</Alert>}
           {!list && !loadError && <p className="other-transporters__empty">Loading transporters…</p>}
@@ -136,13 +123,22 @@ export default function OtherTransporters({ requirement }) {
               <ul className="other-transporters__list">
                 {shown.map((t) => (
                   <li key={t.id}>
-                    <label className={`other-transporters__item${picked.has(t.id) ? ' other-transporters__item--on' : ''}`}>
-                      <input type="checkbox" checked={picked.has(t.id)} onChange={() => toggle(t.id)} disabled={sending} />
+                    <div className="other-transporters__item">
                       <span className="other-transporters__name">
                         {t.name}
                         <small>{[t.city, experience(t)].filter(Boolean).join(' · ')}</small>
                       </span>
-                    </label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        icon={Plus}
+                        onClick={() => add(t)}
+                        loading={addingId === t.id}
+                        disabled={Boolean(addingId) && addingId !== t.id}
+                      >
+                        Add
+                      </Button>
+                    </div>
                   </li>
                 ))}
                 {!shown.length && <li className="other-transporters__empty">No transporter matches “{query}”.</li>}
