@@ -6,15 +6,15 @@
 :root {
   /* ---- Brand ------------------------------------------------------------ */
   /* Bright blue actions on a deep blue top band and side menu. */
-  --color-primary: #2f80ff;
-  --color-primary-hover: #1f6ae6;
+  --color-primary: #1f63e0;
+  --color-primary-hover: #1550c0;
   --color-primary-soft: #e3efff;
   /* The truck (Lucide 'truck') as a mask: any element with `background: currentColor; mask-image: var(--truck-icon)` becomes a truck in its text colour. */
   --truck-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2'/%3E%3Cpath d='M15 18H9'/%3E%3Cpath d='M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14'/%3E%3Ccircle cx='17' cy='18' r='2'/%3E%3Ccircle cx='7' cy='18' r='2'/%3E%3C/svg%3E");
-  --color-primary-text: #1553c0; /* blue for TEXT on light surfaces: 4.9:1 or better (the button blue is only 3.3:1 against white) */
+  --color-primary-text: #1245b3; /* blue for TEXT on light surfaces: 4.9:1 or better (the button blue is only 3.3:1 against white) */
   --color-on-primary: #ffffff;
 
-  --color-secondary: #0b2a7a; /* top bar, side menu, brand panels (deep blue) */
+  --color-secondary: #081c5c; /* top bar, side menu, brand panels (deep blue) */
   --color-secondary-light: #1d4fc4; /* hover on the deep blue */
   --color-secondary-deep: #040d26; /* bottom of the side menu */
   --color-on-secondary: #ffffff;
@@ -52,8 +52,8 @@
   --color-focus-ring: rgba(47, 128, 255, 0.35);
 
   /* Left menu (deep blue) */
-  --color-menu-bg: linear-gradient(180deg, #0b2a7a 0%, #1048b8 50%, #1a62e0 100%); /* deep navy at the top (same as the top bar's left end: no seam), lifting to a brighter blue */
-  --color-topbar-bg: linear-gradient(90deg, #0b2a7a 0%, #1048b8 55%, #1a62e0 100%); /* the same blues, running left to right */
+  --color-menu-bg: linear-gradient(180deg, #081c5c 0%, #0c2f8a 50%, #123fa8 100%); /* deep navy at the top (same as the top bar's left end: no seam), lifting to a brighter blue */
+  --color-topbar-bg: linear-gradient(90deg, #081c5c 0%, #0c2f8a 55%, #123fa8 100%); /* the same blues, running left to right */
   --color-menu-text: #c9d6ef;
   --color-menu-hover: rgba(255, 255, 255, 0.09);
 
