@@ -276,7 +276,7 @@
 .topbar__avatar {
   width: 36px;
   height: 36px;
-  background: linear-gradient(135deg, #2f6bff, #6a4cff) !important;
+  background: linear-gradient(135deg, #0c8579, #14b8a6) !important;
   color: #fff !important;
   font-weight: var(--font-weight-bold);
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);

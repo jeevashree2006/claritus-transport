@@ -80,7 +80,7 @@
 }
 
 .sidebar__link:focus-visible {
-  outline: 2px solid #8fbaff;
+  outline: 2px solid #8fe6d8;
   outline-offset: -2px;
 }
 
@@ -99,10 +99,10 @@
   bottom: 8px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: #6fb0ff;
+  background: #7ee2d4;
 }
 .sidebar__link--active .sidebar__icon {
-  color: #8fc0ff;
+  color: #8fe6d8;
 }
 
 .sidebar__icon {
@@ -132,7 +132,7 @@
   left: 0;
   width: 22px;
   height: 18px;
-  color: #8fc0ff;
+  color: #8fe6d8;
   animation: sidebar-drive 9s linear infinite;
 }
 
