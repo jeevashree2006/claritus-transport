@@ -6,7 +6,7 @@
  *
  * Conversation steps (agent_contacts.step)
  *   quote:         language -> enquiry -> rate | rate_typing | confirm_amount | confirm_high -> done
- *   trip_details:  vehicle -> driver | driver_details -> time | time_typing -> confirm -> done
+ *   trip_details:  vehicle -> driver | driver_name -> driver_phone -> time | time_typing -> confirm -> done
  *
  * Stage changes still go through the Requirements module's functions (via agent.service.js), so the
  * stage tables and history stay exactly as the manual flow fills them.
@@ -613,12 +613,18 @@ export async function askTripStep(c, r, t, lang, { again = false } = {}) {
       args.push(a?.approved_rate || 0, true);
     } else key = 'askVehicle';
   } else if (!c.driver_name || !c.driver_mobile) {
-    step = c.step === 'driver_details' ? 'driver_details' : 'driver';
-    key = step === 'driver_details' ? 'askDriverDetails' : 'askDriver';
-    // Part of it is already in: ask only for what is still missing (the name, or the phone number).
-    if (step === 'driver_details') {
-      if (c.driver_name && !c.driver_mobile) key = 'askDriverPhone';
-      else if (!c.driver_name && c.driver_mobile) key = 'askDriverName';
+    // "Another driver": the name, then the number, one question at a time.
+    const typing = ['driver_name', 'driver_phone', 'driver_details'].includes(c.step);
+    if (typing && c.driver_name) {
+      step = 'driver_phone';
+      key = 'askDriverPhone';
+      args.push(c.driver_name);
+    } else if (typing) {
+      step = 'driver_name';
+      key = 'askDriverName';
+    } else {
+      step = 'driver';
+      key = 'askDriver';
     }
   } else if (!c.reporting_at) {
     step = c.step === 'time_typing' ? 'time_typing' : 'time';
@@ -656,6 +662,59 @@ export async function backedOut(base, body, { silent = false } = {}) {
     const m = await managerContact();
     await send(pool, { ...base, key: 'manager', args: [m.name, m.phone], kind: 'manager' });
   }
+}
+
+/**
+ * The driver's name, then the number, typed one at a time (after "Another driver").
+ * Read by rules, not the AI reader: a name is letters only, a number a valid 10-digit mobile.
+ * A message with both ("Ravi 98765 43210") fills both. Returns true when it already replied.
+ */
+async function onDriverTyping(base, body, opts) {
+  const { c } = base;
+  const text = String(body || '').trim();
+  const mobile = normaliseMobile(text.replace(/[^\d+]/g, '')) || normaliseMobile((text.match(/(?:\+?91[\s-]*)?[6-9](?:[\s-]*\d){9}/) || [''])[0]);
+  const name = text
+    .replace(/(?:\+?91[\s-]*)?[6-9](?:[\s-]*\d){9}/g, ' ')
+    .replace(/[^\p{L}\p{M}\s.'-]/gu, ' ')
+    .replace(/\b(driver|name|is|my|his|her|பேர்|பெயர்|டிரைவர்)\b/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const notName = /^(hi|hello|hai|ok|okay|k|yes|no|yeah|sir|madam|anna|bro|thanks|thank you|done|sure|fine|seri|sari|ama|aama|illa|vanakkam|வணக்கம்|சரி|ஆமா|இல்ல)$/iu.test(name);
+  const validName = name.length >= 2 && name.length <= 60 && /\p{L}/u.test(name) && !/\d/.test(name) && !notName;
+  const asking = c.step === 'driver_phone' ? 'phone' : 'name';
+
+  if (asking === 'name') {
+    if (!validName && !mobile) {
+      if (looksLikeQuestion(text)) {
+        await answer(base, text, { stage: 'collecting the driver name' }, opts);
+        return false; // ask the name again below
+      }
+      if (!opts.silent) await send(pool, { ...base, key: 'askDriverNameAgain' });
+      return true;
+    }
+    await pool.query(
+      `UPDATE agent_contacts SET driver_name = COALESCE(?, driver_name), driver_mobile = COALESCE(?, driver_mobile),
+              step = 'driver_phone', replied_at = COALESCE(replied_at, NOW()) WHERE id = ?`,
+      [validName ? name.slice(0, 120) : null, mobile || null, c.id]
+    );
+    return false; // askTripStep asks the next missing thing (the number, or the time)
+  }
+
+  // Waiting for the number.
+  if (!mobile) {
+    if (looksLikeQuestion(text)) {
+      await answer(base, text, { stage: 'collecting the driver phone number' }, opts);
+      return false;
+    }
+    if (!opts.silent) await send(pool, { ...base, key: 'askDriverPhoneAgain' });
+    return true;
+  }
+  await pool.query(
+    `UPDATE agent_contacts SET driver_mobile = ?, driver_name = COALESCE(driver_name, ?),
+            replied_at = COALESCE(replied_at, NOW()) WHERE id = ?`,
+    [mobile, validName ? name.slice(0, 120) : null, c.id]
+  );
+  return false;
 }
 
 async function onTrip(base, body, tap, opts) {
@@ -706,8 +765,9 @@ async function onTrip(base, body, tap, opts) {
     return send(pool, { ...base, key: 'changeTrip' });
   }
   if (id === 'driver_other') {
-    await setStep(c.id, 'driver_details');
-    return send(pool, { ...base, key: 'askDriverDetails' });
+    // Another driver: forget a driver picked earlier and ask the name first.
+    await pool.query("UPDATE agent_contacts SET driver_name = NULL, driver_mobile = NULL, step = 'driver_name', last_asked_at = NOW() WHERE id = ?", [c.id]);
+    return send(pool, { ...base, key: 'askDriverName' });
   }
   if (id === 'time_other') {
     await setStep(c.id, 'time_typing');
@@ -723,7 +783,7 @@ async function onTrip(base, body, tap, opts) {
     if (!mobile) {
       // No valid mobile on record: ask for it instead of asking "Who is driving?" again.
       if (opts.silent) return;
-      await setStep(c.id, 'driver_details');
+      await setStep(c.id, 'driver_phone');
       return send(pool, { ...base, key: 'askDriverMobile' });
     }
   } else if (id === 'time_6' || id === 'time_9') {
@@ -733,6 +793,9 @@ async function onTrip(base, body, tap, opts) {
     ]);
   } else if (tap) {
     return; // a button of another step: ignore
+  } else if (c.step === 'driver_name' || c.step === 'driver_details' || c.step === 'driver_phone') {
+    const handled = await onDriverTyping(base, body, opts);
+    if (handled) return;
   } else if (c.step === 'time_typing' || c.step === 'time') {
     const hhmm = parseTime(body);
     if (hhmm) {
