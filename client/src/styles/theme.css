@@ -40,17 +40,17 @@
   --color-neutral-strong: #475069;
 
   /* ---- Surfaces and text ----------------------------------------------- */
-  --color-bg: #eef3fa; /* a light blue-grey, so the page belongs with the blue menu */
+  --color-bg: #f2f6fc; /* a light blue-grey, so the page belongs with the blue menu */
   --color-surface: #ffffff;
   --color-text: #21263c;
-  --color-text-muted: #626782; /* 5.0:1 on the page background (was 4.3:1) */
+  --color-text-muted: #565b75; /* 5.2:1 or better on the page background and its gradient */
   --color-border: #dde6f3;
   --color-hover: #f1f5fc;
   --color-overlay: rgba(33, 38, 60, 0.55);
   --color-focus-ring: rgba(64, 141, 251, 0.35);
 
   /* Left menu (deep blue) */
-  --color-menu-bg: linear-gradient(180deg, #0c2a5e 0%, #0b2858 100%); /* nearly flat: starts on the top bar's exact blue so there is no seam */
+  --color-menu-bg: linear-gradient(180deg, #0c2a5e 0%, #0d2e68 55%, #12408a 100%); /* starts on the top bar's exact blue (no seam) and lifts to a lighter blue at the bottom */
   --color-menu-text: #c9d6ef;
   --color-menu-hover: rgba(255, 255, 255, 0.09);
 
