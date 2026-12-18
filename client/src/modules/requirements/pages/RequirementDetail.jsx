@@ -167,6 +167,9 @@ export default function RequirementDetail({ requirementRef, nav }) {
             }}
           />
         </div>
+        <span className="page-header__road" aria-hidden="true">
+          <span className="page-header__truck truck-icon" />
+        </span>
       </header>
 
       {showDetails && (

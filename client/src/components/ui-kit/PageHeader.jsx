@@ -1,4 +1,3 @@
-import { Truck } from 'lucide-react';
 import './PageHeader.css';
 
 /**
@@ -15,7 +14,7 @@ export function PageHeader({ title, subtitle, actions, className = '' }) {
       </div>
       {actions && <div className="page-header__actions">{actions}</div>}
       <span className="page-header__road" aria-hidden="true">
-        <Truck size={16} className="page-header__truck" />
+        <span className="page-header__truck truck-icon" />
       </span>
     </header>
   );
