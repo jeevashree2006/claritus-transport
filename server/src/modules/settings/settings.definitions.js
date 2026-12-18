@@ -82,7 +82,7 @@ export const SETTINGS = Object.freeze([
       { value: 'navyorange', label: 'Navy + Orange' },
       { value: 'black', label: 'Black + Orange' },
     ],
-    default: 'charcoal',
+    default: 'blue',
   },
 
   // ---- Trips & Follow-up --------------------------------------------------
