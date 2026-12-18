@@ -2,9 +2,11 @@
  * Top bar: menu button (mobile), search (GlobalSearch), notifications,
  * user info and sign-out.
  */
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, Menu } from 'lucide-react';
+import { KeyRound, LogOut, Menu } from 'lucide-react';
 import { Avatar, Button } from '../ui-kit';
+import ChangePasswordModal from './ChangePasswordModal';
 import GlobalSearch from './GlobalSearch';
 import NotificationsBell from './NotificationsBell';
 import { ROLE_LABELS } from '../../config/roles';
@@ -14,6 +16,7 @@ import './Topbar.css';
 export default function Topbar({ onMenuClick, menuOpen }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const handleSignOut = () => {
     logout();
@@ -52,11 +55,21 @@ export default function Topbar({ onMenuClick, menuOpen }) {
             )}
           </div>
           <span className="topbar__user-divider" aria-hidden="true" />
+          <button
+            type="button"
+            className="topbar__signout"
+            onClick={() => setChangingPassword(true)}
+            aria-label="Change password"
+            title="Change password"
+          >
+            <KeyRound size={17} aria-hidden="true" />
+          </button>
           <button type="button" className="topbar__signout" onClick={handleSignOut} aria-label="Sign out" title="Sign out">
             <LogOut size={17} aria-hidden="true" />
           </button>
         </div>
       </div>
+      {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
     </header>
   );
 }

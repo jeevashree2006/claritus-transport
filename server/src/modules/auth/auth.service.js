@@ -86,3 +86,35 @@ export async function knownUsername(username) {
   const [[row]] = await pool.query('SELECT username FROM users WHERE username = ? LIMIT 1', [normalized]);
   return row ? row.username : null;
 }
+
+/** What a new password must look like. Returns the problem, or '' when it is fine. */
+export function passwordProblem(password) {
+  if (password.length < 10) return 'Use at least 10 characters.';
+  if (password.length > 128) return 'Use at most 128 characters.';
+  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
+    return 'Use a capital letter, a small letter and a number.';
+  }
+  return '';
+}
+
+/**
+ * The signed-in user changes their own password: the current one must be right first.
+ * Other sessions stay signed in until their token runs out.
+ */
+export async function changePassword(userId, currentPassword, newPassword) {
+  const [[row]] = await pool.query('SELECT id, username, password_hash FROM users WHERE id = ? AND is_active = 1', [userId]);
+  if (!row) throw new AppError('Your session is not valid. Sign in again.', 401);
+  if (!(await comparePassword(currentPassword, row.password_hash))) {
+    throw new AppError('Your current password is wrong.', 400, { errors: { currentPassword: 'This is not your current password.' } });
+  }
+  const problem = passwordProblem(newPassword);
+  if (problem) throw new AppError('Choose a stronger password.', 400, { errors: { newPassword: problem } });
+  if (newPassword === currentPassword) {
+    throw new AppError('Choose a different password.', 400, { errors: { newPassword: 'The new password is the same as the current one.' } });
+  }
+  if (newPassword.toLowerCase().includes(String(row.username).toLowerCase())) {
+    throw new AppError('Choose a stronger password.', 400, { errors: { newPassword: 'Do not use your username in the password.' } });
+  }
+  const hash = await bcrypt.hash(newPassword, 10);
+  await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, row.id]);
+}

@@ -17,6 +17,11 @@ export const authService = {
     return data.data.user;
   },
 
+  /** The signed-in user changes their own password. Throws (with field messages in the response) when it is refused. */
+  async changePassword(currentPassword, newPassword) {
+    await api.post('/auth/change-password', { currentPassword, newPassword });
+  },
+
   logout() {
     tokenStorage.clear();
   },
