@@ -35,6 +35,11 @@ export default function StageStepper({ currentStage, status = 'open' }) {
         >
           <span style={{ width: `${(doneCount / STAGES.length) * 100}%` }} />
         </div>
+        <span
+          className="stepper-summary__truck truck-icon"
+          aria-hidden="true"
+          style={{ left: `${(doneCount / STAGES.length) * 100}%` }}
+        />
         <p className="stepper-summary__hint">{doneCount} of {STAGES.length} done{current ? `. Next: ${current.hint}` : ''}</p>
       </div>
       <ol className="stepper">

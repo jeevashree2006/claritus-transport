@@ -8,6 +8,7 @@ export { Badge } from './Badge';
 export { Button } from './Button';
 export { Card } from './Card';
 export { EmptyState } from './EmptyState';
+export { Collapsible } from './Collapsible';
 export { FormSection } from './FormSection';
 export { Input } from './Input';
 export { Loader } from './Loader';

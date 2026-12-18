@@ -9,8 +9,8 @@
 }
 
 .signed-in--md {
-  --tone: var(--color-success);
-  --tone-soft: var(--color-success-soft);
+  --tone: var(--color-primary);
+  --tone-soft: var(--color-primary-soft);
 }
 
 .signed-in__icon {

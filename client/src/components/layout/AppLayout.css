@@ -5,8 +5,11 @@
 }
 
 .app-layout__main {
-  /* a soft wash of the menu's blue under the top bar, fading into the page */
-  background: linear-gradient(180deg, rgba(12, 42, 94, 0.07) 0, rgba(12, 42, 94, 0) 260px);
+  /* The blue of the top bar and menu flows into the page and fades to light, so the frame and the page read as one surface. */
+  background:
+    linear-gradient(90deg, rgba(27, 85, 176, 0.24) 0, rgba(27, 85, 176, 0) 220px),
+    linear-gradient(180deg, rgba(27, 85, 176, 0.24) 0, rgba(27, 85, 176, 0) 200px),
+    linear-gradient(180deg, #e3ecfa 0, var(--color-bg) 640px);
   display: flex;
   flex-direction: column;
   flex: 1;

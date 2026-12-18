@@ -52,6 +52,9 @@ export default function Sidebar({ open, onClose }) {
         </ul>
       </nav>
 
+      <span className="sidebar__road" aria-hidden="true">
+        <span className="sidebar__road-truck truck-icon" />
+      </span>
       <p className="sidebar__tagline">AI agents for every trip, people for every decision.</p>
     </aside>
   );

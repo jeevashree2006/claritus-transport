@@ -12,6 +12,7 @@ async function signIn(page) {
 
 const summary = (page) => page.locator('.pagination__summary');
 const rows = (page) => page.locator('tbody tr');
+const openFilters = (page) => page.getByRole('button', { name: /^Filters/ }).click();
 
 test.describe('Requirements list', () => {
   let ref;
@@ -71,6 +72,7 @@ test.describe('Requirements list', () => {
   });
 
   test('vehicle filter shows a chip, narrows the rows, and Clear all removes it', async ({ page }) => {
+    await openFilters(page);
     await page.getByLabel('Vehicle', { exact: true }).selectOption('14 wheel');
     await expect(page.getByRole('list', { name: 'Active filters' })).toContainText('Vehicle: 14 wheel');
     await page.getByRole('searchbox', { name: 'Search requirements' }).fill(material);
@@ -86,6 +88,7 @@ test.describe('Requirements list', () => {
 
   test('loading date range keeps the requirement inside it and drops it outside', async ({ page }) => {
     await page.getByRole('searchbox', { name: 'Search requirements' }).fill(material);
+    await openFilters(page);
     await page.getByLabel('Loading from', { exact: true }).fill(futureDate(4));
     await page.getByLabel('Loading until', { exact: true }).fill(futureDate(6));
     await expect(rows(page)).toHaveCount(1);
@@ -96,6 +99,8 @@ test.describe('Requirements list', () => {
 
   test('a link from the dashboard (?stage=3) opens the list on that stage', async ({ page }) => {
     await page.goto('/requirements?stage=3');
+    await expect(page.getByRole('button', { name: /^Filters/ })).toContainText('1'); // one filter is on
+    await openFilters(page);
     await expect(page.getByLabel('Stage', { exact: true })).toHaveValue('3');
     await expect(page.getByRole('list', { name: 'Active filters' })).toContainText('Stage: Quotations');
     await page.getByRole('button', { name: 'Remove filter: Stage: Quotations' }).click();

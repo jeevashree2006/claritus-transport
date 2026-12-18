@@ -97,6 +97,33 @@ body.no-scroll {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ---- Transport motion (the road and truck motif) ---------------------------- */
+/* Road dashes slide to the left, so a truck facing right seems to drive forward. */
+@keyframes road-slide {
+  to {
+    background-position-x: -36px;
+  }
+}
+
+/* A little bounce on the road. */
+@keyframes truck-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+.truck-icon {
+  display: inline-block;
+  background: currentColor;
+  -webkit-mask: var(--truck-icon) center / contain no-repeat;
+  mask: var(--truck-icon) center / contain no-repeat;
 }
