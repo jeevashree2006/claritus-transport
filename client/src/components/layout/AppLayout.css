@@ -9,7 +9,7 @@
   background:
     linear-gradient(90deg, var(--color-page-tint) 0, transparent 220px),
     linear-gradient(180deg, var(--color-page-tint) 0, transparent 200px),
-    linear-gradient(180deg, var(--color-page-top) 0, var(--color-bg) 640px);
+    linear-gradient(180deg, var(--color-page-top) 0, var(--color-bg) 260px);
   display: flex;
   flex-direction: column;
   flex: 1;

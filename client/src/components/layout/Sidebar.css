@@ -10,6 +10,8 @@
   padding: 0 var(--space-3) var(--space-5);
   background: var(--color-menu-bg);
   color: var(--color-menu-text);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 2px 0 14px rgba(7, 26, 63, 0.18);
   overflow-y: auto;
 }
 
@@ -19,7 +21,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  /* Same charcoal as the top bar, so the two read as one band (the logo artwork needs a dark background). */
+  /* Same colour as the top bar, so the two read as one band (the logo artwork needs a dark background). */
   height: var(--topbar-height);
   margin: 0 calc(-1 * var(--space-3)) var(--space-5);
   padding: 0 var(--space-4);
