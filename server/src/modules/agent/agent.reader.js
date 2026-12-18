@@ -31,6 +31,7 @@ export function askLLM(instruction, schema, options = {}) {
 }
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const MAX_OPENROUTER_TOKENS = 16000; // ceiling for the retry after a "length" cut-off
 
 async function askOpenRouter(instruction, schema, { system = SYSTEM, maxTokens = 2000, file = null } = {}) {
   let content = instruction;
@@ -45,9 +46,12 @@ async function askOpenRouter(instruction, schema, { system = SYSTEM, maxTokens =
     // PDFs: OpenRouter's free text extraction, so models that only read images can still read a typed PDF
     if (file.mime === 'application/pdf') plugins = [{ id: 'file-parser', pdf: { engine: 'pdf-text' } }];
   }
-  const body = JSON.stringify({
+  // Reasoning models spend part of max_tokens thinking; when that leaves no room for the answer
+  // (finish reason "length"), the same request is tried again with a larger budget.
+  let budget = maxTokens;
+  const bodyFor = (tokens) => JSON.stringify({
     model: agentConfig.openRouter.model,
-    max_tokens: maxTokens,
+    max_tokens: tokens,
     reasoning: { effort: 'low' },
     response_format: { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema } },
     provider: { require_parameters: true }, // only route to providers that honour the JSON schema
@@ -59,13 +63,13 @@ async function askOpenRouter(instruction, schema, { system = SYSTEM, maxTokens =
   });
 
   let lastError;
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
     let res;
     try {
       res = await fetch(OPENROUTER_URL, {
         method: 'POST',
         headers: { Authorization: `Bearer ${agentConfig.openRouter.apiKey}`, 'Content-Type': 'application/json' },
-        body,
+        body: bodyFor(budget),
         signal: AbortSignal.timeout(file ? 120_000 : 60_000),
       });
     } catch (error) {
@@ -84,8 +88,19 @@ async function askOpenRouter(instruction, schema, { system = SYSTEM, maxTokens =
     }
     const choice = data.choices?.[0];
     const text = choice?.message?.content;
+    const cutOff = choice?.finish_reason === 'length';
+    if (cutOff && budget < MAX_OPENROUTER_TOKENS) {
+      // Ran out of room (usually spent on reasoning) before or while writing the JSON: retry with more.
+      budget = Math.min(budget * 3, MAX_OPENROUTER_TOKENS);
+      lastError = new Error('No answer from OpenRouter (finish reason: length).');
+      continue;
+    }
     if (!text) throw new Error(`No answer from OpenRouter (finish reason: ${choice?.finish_reason || 'unknown'}).`);
-    return JSON.parse(text);
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`OpenRouter's answer was not complete JSON (finish reason: ${choice?.finish_reason || 'unknown'}).`);
+    }
   }
   throw lastError;
 }
@@ -413,7 +428,7 @@ export async function readDeliveryDocument(file, expected) {
       'Read the attached document and check each item against the trip. Use not_found when the document does not show it; ' +
       'use mismatch only when it clearly shows something different. Our requirement number is internal and is often not on the document.',
     DOC_SCHEMA,
-    { system: DOC_SYSTEM, maxTokens: 4000, file }
+    { system: DOC_SYSTEM, maxTokens: 8000, file }
   );
 
   // One check per field, in a fixed order, with what we expected next to what was found.

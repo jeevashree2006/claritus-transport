@@ -306,8 +306,8 @@ Is that the right rate?`,
     template: true, // own template, so the transporter is told the POD was rejected and why
     body: (lang, r, note) =>
       lang === 'ta'
-        ? `இந்த போட்டோ ஏத்துக்க முடியல 😕${note ? `\nகாரணம்: ${note}` : ''}\n${route(r, 'ta')} · ${r.requirement_no}\nசீல், கையெழுத்து தெளிவா தெரியற மாதிரி மறுபடி அனுப்புங்க 📸`
-        : `We couldn't accept this photo 😕${note ? `\nReason: ${note}` : ''}\n${route(r, 'en')} · ${r.requirement_no}\nPlease send it again with the stamp and signature clearly visible 📸`,
+        ? `உங்க POD நிராகரிக்கப்பட்டது ❌${note ? `\nகாரணம்: ${note}` : ''}\n${route(r, 'ta')} · ${r.requirement_no}\nசரியான POD-ஐ மறுபடி அனுப்புங்க (சீல், கையெழுத்து தெளிவா தெரியணும்) 📸`
+        : `Your POD was rejected ❌${note ? `\nReason: ${note}` : ''}\n${route(r, 'en')} · ${r.requirement_no}\nPlease upload the correct POD again (stamp and signature clearly visible) 📸`,
     // Template variables can't be empty or contain line breaks.
     params: (lang, r, note) => [
       r.requirement_no,
