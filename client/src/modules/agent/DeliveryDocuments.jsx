@@ -1,5 +1,6 @@
 /**
- * Delivery step: upload the POD (signed and stamped received copy, photo or PDF). The AI agent reads it
+ * Delivery step: the POD (signed and stamped received copy, photo or PDF) comes only from the transporter on
+ * WhatsApp - there is no manual upload here (test mode can simulate a WhatsApp POD). The AI agent reads it
  * and checks it against everything recorded for the trip (route, material, quantity, vehicle, driver,
  * transporter, dates, signature, stamp); the admin then verifies or rejects it by hand. The Delivery
  * form ("Verify POD") is only enabled once a document is verified.
@@ -8,8 +9,8 @@
  *   <DeliveryDocuments requirementNo="REQ-0004" onViewChange={setAgentView} />
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Eye, FileText, MessageCircle, RefreshCw, ShieldCheck, Upload, XCircle } from 'lucide-react';
-import { Alert, Badge, Button, Input, Loader } from '../../components/ui-kit';
+import { AlertTriangle, CheckCircle2, Eye, FileText, MessageCircle, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { Alert, Badge, Button, Loader } from '../../components/ui-kit';
 import { getErrorMessage } from '../../services/api';
 import { formatDateTime } from '../requirements/utils/format';
 import { agentService } from './agentService';
@@ -180,10 +181,10 @@ function DocumentsBody({ requirementNo, view, busy, run, setView }) {
   return (
     <div className="agent-panel__section">
       <p className="agent-panel__intro">
-        The AI agent asks the transporter for the POD on WhatsApp and attaches the photo or PDF they send here; you can
-        also upload it yourself. It checks the document against this trip (vehicle, transporter, driver, route, material,
+        The POD comes only from the transporter on WhatsApp: the AI agent asks for it and attaches the photo or PDF
+        they send here. It checks the document against this trip (vehicle, transporter, driver, route, material,
         quantity, date, signature and stamp). Then check it yourself and mark it verified, or reject it and the agent asks
-        the transporter for the correct copy. “Verify POD” is enabled once a document is verified.
+        the transporter on WhatsApp for the correct POD.
       </p>
 
       {!verified && !waitingDoc && (
@@ -192,10 +193,12 @@ function DocumentsBody({ requirementNo, view, busy, run, setView }) {
             ? `Asked ${lastAsk.transporter || 'the transporter'} on WhatsApp for the POD on ${formatDateTime(lastAsk.at)}` +
               (asked.length > 1 ? ` (${asked.length} messages so far)` : '') +
               `. Reminders go out after ${view.podReminder?.afterMinutes ?? 5} minutes without a reply.`
-            : 'The POD has not been requested on WhatsApp for this trip (the AI agent did not handle it). Upload it here.'}
+            : 'The POD has not been requested on WhatsApp for this trip yet. It appears here when the transporter sends it on WhatsApp.'}
         </p>
       )}
 
+      {/* Test mode only: pretend the transporter sent the POD on WhatsApp (live, it only comes from WhatsApp). */}
+      {view.testMode && (
       <div className="agent-doc__upload">
         <input
           ref={fileRef}
@@ -206,25 +209,14 @@ function DocumentsBody({ requirementNo, view, busy, run, setView }) {
           onChange={(e) => upload(e.target.files?.[0])}
           disabled={Boolean(busy)}
         />
-        <Button
-          icon={Upload}
-          loading={busy === 'upload'}
-          disabled={Boolean(busy)}
-          onClick={() => pick('upload')}
-          variant={docs.length ? 'secondary' : 'primary'}
-        >
-          {docs.length ? 'Upload another document' : 'Upload POD'}
+        <Button icon={MessageCircle} variant="secondary" loading={busy === 'simulate'} disabled={Boolean(busy)} onClick={() => pick('whatsapp')}>
+          Simulate: transporter sends POD on WhatsApp
         </Button>
-        {view.testMode && (
-          <Button icon={MessageCircle} variant="secondary" loading={busy === 'simulate'} disabled={Boolean(busy)} onClick={() => pick('whatsapp')}>
-            Simulate: transporter sends POD on WhatsApp
-          </Button>
-        )}
-        <span className="agent-panel__hint">JPG, PNG, WebP or PDF, up to 8 MB. Photos work best for handwritten copies.</span>
       </div>
+      )}
       {pickError && <Alert tone="danger">{pickError}</Alert>}
 
-      {!docs.length && <p className="agent-panel__hint">No document received yet.</p>}
+      {!docs.length && <p className="agent-panel__hint">No POD received on WhatsApp yet.</p>}
       {verified && (
         <Alert tone="success" title="POD verified">
           Check the POD number and any damage below, then press “Verify POD” to move on to payment.
@@ -242,8 +234,6 @@ function DocumentsBody({ requirementNo, view, busy, run, setView }) {
 
 function DocumentItem({ requirementNo, doc, busy, run, setView }) {
   const [preview, setPreview] = useState('');
-  const [note, setNote] = useState('');
-  const [noteError, setNoteError] = useState('');
   const { ai, review } = doc;
   const result = ai.result;
   const isPdf = doc.mimeType === 'application/pdf';
@@ -269,22 +259,7 @@ function DocumentItem({ requirementNo, doc, busy, run, setView }) {
     });
   };
 
-  const decide = (status) => {
-    const text = note.trim();
-    if (status === 'rejected' && !text) return setNoteError('Say why it is rejected (the transporter is told on WhatsApp)');
-    if (status === 'verified' && ai.verdict === 'mismatch' && !text) {
-      return setNoteError('The AI found differences: note why you accept it');
-    }
-    setNoteError('');
-    return run(
-      `review-${doc.id}`,
-      async () => {
-        setView(await agentService.reviewDocument(requirementNo, doc.id, status, text));
-        setNote('');
-      },
-      status === 'verified' ? 'Document verified.' : 'Document rejected. The AI agent asked the transporter for the correct copy.'
-    );
-  };
+
 
   return (
     <li className={`agent-doc agent-doc--${review.status}`}>
@@ -386,42 +361,7 @@ function DocumentItem({ requirementNo, doc, busy, run, setView }) {
             {review.note && `: ${review.note}`}
           </p>
         )}
-        <div className="agent-doc__decide">
-          <Input
-            label={review.status === 'pending' ? 'Your check (note)' : 'Change your decision (note)'}
-            placeholder={ai.verdict === 'mismatch' ? 'Needed: why you accept or reject it' : 'Optional when verifying'}
-            maxLength={300}
-            value={note}
-            onChange={(e) => {
-              setNote(e.target.value);
-              setNoteError('');
-            }}
-            onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} // inside the Delivery form: Enter must not submit it
-            error={noteError}
-            disabled={Boolean(busy)}
-          />
-          <div className="agent-panel__actions">
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={XCircle}
-              disabled={Boolean(busy) || review.status === 'rejected'}
-              loading={busy === `review-${doc.id}`}
-              onClick={() => decide('rejected')}
-            >
-              Reject
-            </Button>
-            <Button
-              size="sm"
-              icon={ShieldCheck}
-              disabled={Boolean(busy) || review.status === 'verified'}
-              loading={busy === `review-${doc.id}`}
-              onClick={() => decide('verified')}
-            >
-              Mark verified
-            </Button>
-          </div>
-        </div>
+        <p className="agent-panel__hint">Verify or reject this POD on the Overview tab (Step 7: Delivery).</p>
       </div>
     </li>
   );

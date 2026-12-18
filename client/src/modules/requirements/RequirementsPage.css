@@ -186,3 +186,58 @@
   border-radius: var(--radius-full);
   background: var(--color-success);
 }
+
+/* ---- Requirement page: compact top, so the current step shows without scrolling ---- */
+.req-page--detail {
+  gap: var(--space-3);
+}
+
+.req-page--detail .req-back {
+  margin-bottom: calc(var(--space-2) * -1);
+}
+
+.req-page--detail .req-detail-head {
+  align-items: center;
+}
+
+.req-page--detail .req-detail-title {
+  font-size: var(--font-size-lg);
+  line-height: 1.3;
+}
+
+.req-page--detail .req-detail-sub {
+  margin-top: 0;
+  font-size: var(--font-size-sm);
+}
+
+.req-page--detail .stepper-wrap {
+  padding: var(--space-3) var(--space-4);
+}
+
+.req-page--detail .stepper__step::before {
+  top: 12px;
+  left: 28px;
+}
+
+.req-page--detail .stepper__dot {
+  width: 26px;
+  height: 26px;
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-xs);
+}
+
+.req-page--detail .stepper__step--current .stepper__dot {
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+}
+
+.req-page--detail .stepper__label {
+  font-size: var(--font-size-xs);
+}
+
+.req-page--detail .stepper__hint {
+  display: none; /* "Send to transporters", "POD and damage"...: the step name is enough */
+}
+
+.req-page--detail .req-tab {
+  padding: var(--space-2) var(--space-3);
+}

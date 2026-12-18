@@ -10,12 +10,11 @@ import {
   CheckCheck,
   ClipboardList,
   FileText,
-  History,
   LayoutList,
   ListChecks,
   ShieldCheck,
 } from 'lucide-react';
-import { Alert, Button, Card, EmptyState, Loader } from '../../../components/ui-kit';
+import { Alert, Button, Card, EmptyState, Loader, Modal } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import DeliveryDocuments from '../../agent/DeliveryDocuments';
 import TransporterCheck from '../../agent/TransporterCheck';
@@ -23,7 +22,6 @@ import useVetting from '../../agent/useVetting';
 import CancelRequirement from '../components/CancelRequirement';
 import DetailGrid from '../components/DetailGrid';
 import DoneSoFar from '../components/DoneSoFar';
-import HistoryList from '../components/HistoryList';
 import RoutePlate from '../components/RoutePlate';
 import SalesOrderCard from '../components/SalesOrderCard';
 import StageBadge from '../components/StageBadge';
@@ -81,6 +79,7 @@ export default function RequirementDetail({ requirementRef, nav }) {
   const [error, setError] = useState('');
   // { text, stage }: shown only while the requirement is still at the stage it was saved at.
   const [saved, setSaved] = useState(null);
+  const [showDetails, setShowDetails] = useState(false); // "View requirement details" popup
 
   // A stage form saved: show the fresh data from the server and a confirmation.
   const handleSaved = useCallback((updated) => {
@@ -143,7 +142,7 @@ export default function RequirementDetail({ requirementRef, nav }) {
   const tab = shownTabs.some((t) => t.key === wanted) ? wanted : 'overview';
 
   return (
-    <div className="req-page">
+    <div className="req-page req-page--detail">
       {back}
 
       <header className="req-detail-head">
@@ -157,6 +156,9 @@ export default function RequirementDetail({ requirementRef, nav }) {
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <StageBadge requirement={r} />
+          <Button variant="secondary" size="sm" icon={ClipboardList} onClick={() => setShowDetails(true)}>
+            View requirement details
+          </Button>
           <CancelRequirement
             requirement={r}
             onCancelled={(updated, message) => {
@@ -167,8 +169,28 @@ export default function RequirementDetail({ requirementRef, nav }) {
         </div>
       </header>
 
+      {showDetails && (
+        <Modal title="Requirement details" onClose={() => setShowDetails(false)}>
+          <DetailGrid
+            items={[
+              { label: 'Material', value: r.material },
+              { label: 'Quantity', value: formatTonnes(r.quantityTonnes) },
+              { label: 'Vehicle type', value: `${r.vehicleType.name} (${r.vehicleType.capacityTonnes} t)` },
+              { label: 'Loading date', value: formatDate(r.loadingDate) },
+              { label: 'Expected delivery', value: formatDate(r.deliveryDate) },
+              // When the vehicle actually reached the destination (trip follow-up milestone).
+              ...(r.milestones?.reached ? [{ label: 'Delivered on', value: formatDateTime(r.milestones.reached.at) }] : []),
+              { label: 'Sales order', value: r.salesOrderRef },
+              { label: 'Coordinator', value: r.coordinator },
+            ]}
+          />
+        </Modal>
+      )}
+
       <StageStepper currentStage={r.currentStage} status={r.status} />
 
+      {/* Only Overview? No tab bar needed (saves space so the step form shows without scrolling). */}
+      {shownTabs.length > 1 && (
       <nav className="req-tabs" role="tablist" aria-label="Requirement views">
         {shownTabs.map((t) => {
           const Icon = t.icon;
@@ -191,6 +213,7 @@ export default function RequirementDetail({ requirementRef, nav }) {
           );
         })}
       </nav>
+      )}
 
       {saved && saved.stage === r.currentStage && <Alert tone="success">{saved.text}</Alert>}
 
@@ -235,30 +258,12 @@ export default function RequirementDetail({ requirementRef, nav }) {
 
           </Card>
 
-          <Card title="Requirement details" icon={ClipboardList}>
-            <DetailGrid
-              items={[
-                { label: 'Material', value: r.material },
-                { label: 'Quantity', value: formatTonnes(r.quantityTonnes) },
-                { label: 'Vehicle type', value: `${r.vehicleType.name} (${r.vehicleType.capacityTonnes} t)` },
-                { label: 'Loading date', value: formatDate(r.loadingDate) },
-                { label: 'Expected delivery', value: formatDate(r.deliveryDate) },
-                // When the vehicle actually reached the destination (trip follow-up milestone).
-                ...(r.milestones?.reached ? [{ label: 'Delivered on', value: formatDateTime(r.milestones.reached.at) }] : []),
-                { label: 'Sales order', value: r.salesOrderRef },
-                { label: 'Coordinator', value: r.coordinator },
-              ]}
-            />
-          </Card>
         </div>
 
         <div className="req-stack">
           <RoutePlate from={r.from.name} to={r.to.name} distanceKm={r.distanceKm} />
           <Card title="Done so far" icon={CheckCheck}>
             <DoneSoFar requirement={r} />
-          </Card>
-          <Card title="History" icon={History}>
-            <HistoryList items={r.history} />
           </Card>
         </div>
       </div>

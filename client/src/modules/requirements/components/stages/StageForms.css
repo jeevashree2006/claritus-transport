@@ -30,6 +30,29 @@
   cursor: pointer;
 }
 
+/* An important check (e.g. the paper-copy POD): bold, in a highlighted box so it is not missed. */
+.stage-form__check--important {
+  display: flex;
+  padding: var(--space-3) var(--space-4);
+  border: 1.5px solid var(--color-warning);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-warning-soft);
+  font-size: var(--font-size-md, 1rem);
+  font-weight: var(--font-weight-semibold, 600);
+  color: var(--color-warning-strong);
+}
+.stage-form__check--important input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+  flex-shrink: 0;
+}
+.stage-form__check--important.is-checked {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
 .stage-form__error {
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
