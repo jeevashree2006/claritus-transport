@@ -19,7 +19,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  /* Same blue as the top bar, so the two read as one band (the logo artwork needs a dark background). */
+  /* Same charcoal as the top bar, so the two read as one band (the logo artwork needs a dark background). */
   height: var(--topbar-height);
   margin: 0 calc(-1 * var(--space-3)) var(--space-5);
   padding: 0 var(--space-4);
@@ -84,10 +84,10 @@
   outline-offset: -2px;
 }
 
-/* Current page: a lighter blue pill with a bright bar on its left edge. */
+/* Current page: a soft orange pill with a bright bar on its left edge. */
 .sidebar__link--active,
 .sidebar__link--active:hover {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--color-menu-active-bg);
   color: #fff;
   font-weight: var(--font-weight-semibold);
 }
@@ -99,10 +99,10 @@
   bottom: 8px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: #6fb0ff;
+  background: var(--color-menu-accent);
 }
 .sidebar__link--active .sidebar__icon {
-  color: #8fc0ff;
+  color: var(--color-menu-accent);
 }
 
 .sidebar__icon {
@@ -121,7 +121,7 @@
   height: 22px;
   margin-top: var(--space-6);
   overflow: hidden;
-  background: repeating-linear-gradient(90deg, rgba(185, 200, 230, 0.55) 0 10px, transparent 10px 18px) left bottom / 36px 2px no-repeat;
+  background: repeating-linear-gradient(90deg, rgba(214, 210, 204, 0.5) 0 10px, transparent 10px 18px) left bottom / 36px 2px no-repeat;
   background-repeat: repeat-x;
   animation: road-slide 1.6s linear infinite;
 }
@@ -132,7 +132,7 @@
   left: 0;
   width: 22px;
   height: 18px;
-  color: #8fc0ff;
+  color: var(--color-menu-accent);
   animation: sidebar-drive 9s linear infinite;
 }
 
@@ -190,8 +190,8 @@
 
   .sidebar__link--active,
   .sidebar__link--active:hover {
-    background: rgba(255, 255, 255, 0.2);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+    background: var(--color-menu-active-bg);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-menu-accent) 50%, transparent);
   }
   .sidebar__link--active::before {
     display: none;

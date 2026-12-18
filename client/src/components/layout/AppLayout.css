@@ -5,12 +5,11 @@
 }
 
 .app-layout__main {
-  /* The blue of the top bar and menu flows into the page and fades to light, so the frame and the page read as one surface. */
+  /* The orange tint of the brand flows into the page and fades to light, so the frame and the page read as one surface. */
   background:
-    linear-gradient(90deg, rgba(18, 63, 168, 0.22) 0, rgba(18, 63, 168, 0) 240px),
-    linear-gradient(180deg, rgba(18, 63, 168, 0.22) 0, rgba(18, 63, 168, 0) 220px),
-    radial-gradient(800px 420px at 100% 0, rgba(70, 150, 255, 0.16), rgba(70, 150, 255, 0) 70%),
-    linear-gradient(180deg, #e8f1ff 0, var(--color-bg) 640px);
+    linear-gradient(90deg, var(--color-page-tint) 0, transparent 220px),
+    linear-gradient(180deg, var(--color-page-tint) 0, transparent 200px),
+    linear-gradient(180deg, var(--color-page-top) 0, var(--color-bg) 640px);
   display: flex;
   flex-direction: column;
   flex: 1;

@@ -4,6 +4,12 @@
 import { sendSuccess } from '../../utils/response.js';
 import * as service from './settings.service.js';
 
+/** The company colour theme, for every signed-in user. */
+export async function theme(_req, res) {
+  const value = await service.getSetting('appearance.theme');
+  return sendSuccess(res, { message: 'Colour theme.', data: { theme: value } });
+}
+
 export async function list(_req, res) {
   const sections = await service.listSections();
   return sendSuccess(res, { message: 'Settings.', data: { sections } });

@@ -51,10 +51,10 @@
   color: var(--color-text-muted);
 }
 
-/* Role in a gradient box: blue for the administrator, green for the MD. */
+/* Role in a gradient box: orange for the administrator, green for the MD. */
 .signed-in__badge {
-  --badge-from: #2f6bff;
-  --badge-to: #6a4cff;
+  --badge-from: var(--brand-gradient-from);
+  --badge-to: var(--brand-gradient-to);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -99,8 +99,8 @@
 
 /* ---- The whole greeting in one gradient box --------------------------------- */
 .signed-in {
-  --box-from: #2f6bff;
-  --box-to: #6a4cff;
+  --box-from: var(--brand-gradient-from);
+  --box-to: var(--brand-gradient-to);
   position: relative;
   padding: var(--space-5) var(--space-6, 24px);
   border-radius: var(--radius-lg);

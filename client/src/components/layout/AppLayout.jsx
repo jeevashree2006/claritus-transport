@@ -4,6 +4,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { api } from '../../services/api';
+import { rememberTheme } from '../../theme/themes';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import './AppLayout.css';
@@ -14,6 +16,20 @@ export default function AppLayout() {
 
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const openDrawer = useCallback(() => setDrawerOpen(true), []);
+
+  // The company colour theme (Settings > Theme). The cached one is already showing; this picks up a change.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get('/settings/appearance/theme')
+      .then(({ data }) => {
+        if (!cancelled) rememberTheme(data?.data?.theme);
+      })
+      .catch(() => {}); // keep the cached theme
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Close the drawer whenever the page changes.
   useEffect(() => {

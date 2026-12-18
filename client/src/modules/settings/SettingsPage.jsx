@@ -14,6 +14,7 @@ import SectionCard from './components/SectionCard';
 import SettingsHub from './components/SettingsHub';
 import SettingsNav from './components/SettingsNav';
 import { getFieldErrors, settingsService } from './services/settingsService';
+import { rememberTheme } from '../../theme/themes';
 import { fromDraft, isChanged, toDraft } from './utils/settingValues';
 import './SettingsPage.css';
 
@@ -121,6 +122,9 @@ export default function SettingsPage() {
   };
 
   const applySection = (updated) => {
+    // A saved or reset theme becomes the company theme in this browser right away.
+    const theme = updated.settings.find((s) => s.key === 'appearance.theme');
+    if (theme) rememberTheme(theme.value);
     setSections((prev) => prev.map((s) => (s.key === updated.key ? updated : s)));
     setDrafts((prev) => ({ ...prev, [updated.key]: draftsFor(updated) }));
     setErrors((prev) => ({ ...prev, [updated.key]: {} }));
