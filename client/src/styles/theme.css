@@ -6,19 +6,19 @@
 :root {
   /* ---- Brand ------------------------------------------------------------ */
   /* Bright blue actions on a deep blue top band and side menu. */
-  --color-primary: #0c8579;
-  --color-primary-hover: #086a60;
-  --color-primary-soft: #dff5f1;
+  --color-primary: #2f80ff;
+  --color-primary-hover: #1f6ae6;
+  --color-primary-soft: #e3efff;
   /* The truck (Lucide 'truck') as a mask: any element with `background: currentColor; mask-image: var(--truck-icon)` becomes a truck in its text colour. */
   --truck-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2'/%3E%3Cpath d='M15 18H9'/%3E%3Cpath d='M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14'/%3E%3Ccircle cx='17' cy='18' r='2'/%3E%3Ccircle cx='7' cy='18' r='2'/%3E%3C/svg%3E");
-  --color-primary-text: #0a6f66; /* teal for TEXT on light surfaces: 5.3:1 or better */
+  --color-primary-text: #1553c0; /* blue for TEXT on light surfaces: 4.9:1 or better (the button blue is only 3.3:1 against white) */
   --color-on-primary: #ffffff;
 
-  --color-secondary: #05403c; /* top bar, side menu, brand panels (deep teal) */
-  --color-secondary-light: #0a5e57; /* hover on the deep teal */
-  --color-secondary-deep: #032826; /* bottom of the side menu */
+  --color-secondary: #0b2a7a; /* top bar, side menu, brand panels (deep blue) */
+  --color-secondary-light: #1d4fc4; /* hover on the deep blue */
+  --color-secondary-deep: #040d26; /* bottom of the side menu */
   --color-on-secondary: #ffffff;
-  --color-on-secondary-muted: #c2e6e0;
+  --color-on-secondary-muted: #b9c8e6;
 
   /* ---- Status ----------------------------------------------------------- */
   --color-success: #16a34a;
@@ -42,18 +42,18 @@
   --color-neutral-strong: #475069;
 
   /* ---- Surfaces and text ----------------------------------------------- */
-  --color-bg: #f2faf8; /* a light blue-grey, so the page belongs with the blue menu */
+  --color-bg: #f3f8ff; /* a light blue-grey, so the page belongs with the blue menu */
   --color-surface: #ffffff;
-  --color-text: #10252b;
-  --color-text-muted: #3f5a5e; /* 5:1 or better on the page background and its blue fade */
-  --color-border: #cde8e2;
-  --color-hover: #e6f6f3;
+  --color-text: #12203f;
+  --color-text-muted: #455271; /* 5:1 or better on the page background and its blue fade */
+  --color-border: #d2e0f5;
+  --color-hover: #eaf2ff;
   --color-overlay: rgba(33, 38, 60, 0.55);
-  --color-focus-ring: rgba(12, 133, 121, 0.35);
+  --color-focus-ring: rgba(47, 128, 255, 0.35);
 
   /* Left menu (deep blue) */
-  --color-menu-bg: linear-gradient(180deg, #05403c 0%, #076a62 50%, #0c7a70 100%); /* deep navy at the top (same as the top bar's left end: no seam), lifting to a brighter blue */
-  --color-topbar-bg: linear-gradient(90deg, #05403c 0%, #076a62 55%, #0c7a70 100%); /* the same blues, running left to right */
+  --color-menu-bg: linear-gradient(180deg, #0b2a7a 0%, #1048b8 50%, #1a62e0 100%); /* deep navy at the top (same as the top bar's left end: no seam), lifting to a brighter blue */
+  --color-topbar-bg: linear-gradient(90deg, #0b2a7a 0%, #1048b8 55%, #1a62e0 100%); /* the same blues, running left to right */
   --color-menu-text: #c9d6ef;
   --color-menu-hover: rgba(255, 255, 255, 0.09);
 
@@ -92,8 +92,8 @@
   --radius-full: 999px;
 
   /* ---- Shadows ---------------------------------------------------------- */
-  --shadow-sm: 0 1px 2px rgba(5, 64, 60, 0.06), 0 4px 14px rgba(12, 133, 121, 0.07);
-  --shadow-md: 0 4px 16px rgba(12, 133, 121, 0.14);
+  --shadow-sm: 0 1px 2px rgba(20, 60, 150, 0.06), 0 4px 14px rgba(30, 100, 230, 0.06);
+  --shadow-md: 0 4px 16px rgba(30, 100, 230, 0.12);
   --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.18);
 
   /* ---- Layout ----------------------------------------------------------- */

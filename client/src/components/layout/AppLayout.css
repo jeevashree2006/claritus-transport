@@ -7,10 +7,10 @@
 .app-layout__main {
   /* The blue of the top bar and menu flows into the page and fades to light, so the frame and the page read as one surface. */
   background:
-    linear-gradient(90deg, rgba(12, 122, 112, 0.22) 0, rgba(12, 122, 112, 0) 240px),
-    linear-gradient(180deg, rgba(12, 122, 112, 0.22) 0, rgba(12, 122, 112, 0) 220px),
-    radial-gradient(800px 420px at 100% 0, rgba(60, 190, 170, 0.16), rgba(60, 190, 170, 0) 70%),
-    linear-gradient(180deg, #e6f7f3 0, var(--color-bg) 640px);
+    linear-gradient(90deg, rgba(26, 98, 224, 0.22) 0, rgba(26, 98, 224, 0) 240px),
+    linear-gradient(180deg, rgba(26, 98, 224, 0.22) 0, rgba(26, 98, 224, 0) 220px),
+    radial-gradient(800px 420px at 100% 0, rgba(70, 150, 255, 0.16), rgba(70, 150, 255, 0) 70%),
+    linear-gradient(180deg, #e8f1ff 0, var(--color-bg) 640px);
   display: flex;
   flex-direction: column;
   flex: 1;

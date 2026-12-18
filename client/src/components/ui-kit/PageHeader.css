@@ -44,7 +44,7 @@
   right: 0;
   bottom: 0;
   height: 2px;
-  background: repeating-linear-gradient(90deg, #a9d6cd 0 10px, transparent 10px 18px);
+  background: repeating-linear-gradient(90deg, #b9cbe8 0 10px, transparent 10px 18px);
   background-size: 36px 2px;
   animation: road-slide 1.6s linear infinite;
   pointer-events: none;
