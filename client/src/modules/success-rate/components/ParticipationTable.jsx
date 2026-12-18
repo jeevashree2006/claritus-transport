@@ -3,17 +3,25 @@
  * Status describes reply behaviour in the period only – it is not a score and never
  * blocks a transporter (FRD FR-TR-009, AC-22).
  */
+import { Crown } from 'lucide-react';
 import { Badge, Table } from '../../../components/ui-kit';
 import { formatHours, PARTICIPATION_TONES } from '../utils/format';
 import RateBar from './RateBar';
 
-const COLUMNS = [
+const columns = (topCode) => [
   {
     key: 'name',
     header: 'Transporter',
     render: (row) => (
       <span className="sr-transporter">
-        <span className="sr-transporter__name">{row.name}</span>
+        <span className="sr-transporter__name">
+          {row.name}
+          {topCode && row.code === topCode && (
+            <span className="sr-top-chip">
+              <Crown size={12} aria-hidden="true" /> Top performer
+            </span>
+          )}
+        </span>
         {row.city && <span className="sr-transporter__city">{row.city}</span>}
       </span>
     ),
@@ -54,10 +62,10 @@ const COLUMNS = [
   },
 ];
 
-export default function ParticipationTable({ transporters, onOpen }) {
+export default function ParticipationTable({ transporters, topCode, onOpen }) {
   return (
     <Table
-      columns={COLUMNS}
+      columns={columns(topCode)}
       data={transporters}
       onRowClick={onOpen}
       caption="Transporter participation"

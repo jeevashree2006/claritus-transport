@@ -1,7 +1,8 @@
 /**
  * Success rate (route /success-rate, Administrator and Managing Director – view only).
- * Shows transporter participation only: reply behaviour and trip records per transporter,
- * from real records. No AI score, no ranking, never rejects a transporter (FRD FR-TR-009, AC-22).
+ * Shows transporter participation: reply behaviour and trip records per transporter, from real
+ * records, with the period's top performer, fastest reply and best reply rate highlighted at the top.
+ * It never rejects or blocks a transporter.
  * The period opens with the Settings value "Reports › Default date filter".
  */
 import { useCallback, useEffect, useState } from 'react';
@@ -13,7 +14,8 @@ import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
 import ParticipationTable from './components/ParticipationTable';
 import { successRateService } from './services/successRateService';
-import { formatMinutes } from './utils/format';
+import Highlights from './components/Highlights';
+import { pickHighlights } from './utils/highlights';
 import './SuccessRatePage.css';
 
 export default function SuccessRatePage() {
@@ -88,24 +90,19 @@ export default function SuccessRatePage() {
     );
   }
 
-  const { transporters, lateAfterMinutes } = report;
+  const { transporters } = report;
+  const highlights = pickHighlights(transporters);
+  const openProfile = isAdmin ? (row) => navigate(`/transporters?id=${encodeURIComponent(row.code)}`) : undefined;
 
   return (
     <div className={['sr', loading && 'sr--loading'].filter(Boolean).join(' ')} aria-busy={loading || undefined}>
       {header}
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <Highlights highlights={highlights} onOpen={openProfile} />
+
       <Card title="Transporter participation" icon={Truck} bodyClassName="sr-card-body--table">
-        <p className="sr-help">
-          Status shows reply behaviour in this period only: Active replies to 75% or more of enquiries, Occasional to
-          fewer. It is not a score and never blocks a transporter. A vehicle counts as reported late when it is loaded
-          more than {formatMinutes(lateAfterMinutes)} after the expected reporting time (Settings › Trips & Follow-up).
-          {isAdmin && ' Select a row to open the transporter’s profile.'}
-        </p>
-        <ParticipationTable
-          transporters={transporters}
-          onOpen={isAdmin ? (row) => navigate(`/transporters?id=${encodeURIComponent(row.code)}`) : undefined}
-        />
+        <ParticipationTable transporters={transporters} topCode={highlights.top?.code} onOpen={openProfile} />
       </Card>
     </div>
   );

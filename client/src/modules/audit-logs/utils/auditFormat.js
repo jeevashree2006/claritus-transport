@@ -1,6 +1,7 @@
 /**
  * Labels and formatting for audit log entries.
  */
+import { Bot, ClipboardList, FileClock, KeyRound, Settings, Truck } from 'lucide-react';
 
 export const MODULES = {
   auth: { label: 'Sign-in', tone: 'neutral' },
@@ -102,4 +103,30 @@ export function dayBoundary(day, end = false) {
   // "2026-02-31" would roll over to March: treat it as no date.
   if (Number.isNaN(date.getTime()) || date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return '';
   return date.toISOString();
+}
+
+const MODULE_ICONS = { auth: KeyRound, requirements: ClipboardList, transporters: Truck, audit_logs: FileClock, settings: Settings };
+
+/** Icon for a module (chips and the table). */
+export function moduleIcon(code) {
+  return MODULE_ICONS[code] || FileClock;
+}
+
+/** Icon for the AI agent user. */
+export const AgentIcon = Bot;
+
+const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+
+/** 'just now', '5 min ago', '3 hours ago', 'yesterday', '4 days ago'; '' when older than a week. */
+export function formatAgo(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const seconds = Math.round((date.getTime() - Date.now()) / 1000);
+  const abs = Math.abs(seconds);
+  if (abs < 60) return 'just now';
+  if (abs < 3600) return `${Math.round(abs / 60)} min ago`;
+  if (abs < 86400) return relative.format(Math.round(seconds / 3600), 'hour');
+  if (abs < 7 * 86400) return relative.format(Math.round(seconds / 86400), 'day');
+  return '';
 }

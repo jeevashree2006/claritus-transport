@@ -1,6 +1,32 @@
 import { Link } from 'react-router-dom';
 import { Badge, Table } from '../../../components/ui-kit';
-import { formatWhen, moduleLabel, moduleTone, recordHref, roleLabel } from '../utils/auditFormat';
+import { AgentIcon, formatAgo, formatWhen, moduleIcon, moduleLabel, moduleTone, recordHref, roleLabel } from '../utils/auditFormat';
+
+function When({ value }) {
+  const ago = formatAgo(value);
+  return (
+    <div className="audit-log__stack">
+      <span className="audit-log__when-main">{ago || formatWhen(value)}</span>
+      {ago && <span className="audit-log__muted audit-log__when">{formatWhen(value)}</span>}
+    </div>
+  );
+}
+
+function UserCell({ user }) {
+  if (!user) return <span className="audit-log__muted">Unknown user</span>;
+  const agent = user.role === 'agent';
+  return (
+    <div className="audit-user">
+      <span className={`audit-user__avatar${agent ? ' audit-user__avatar--agent' : ` audit-user__avatar--${user.role || 'x'}`}`} aria-hidden="true">
+        {agent ? <AgentIcon size={16} /> : (user.name || '?').trim().charAt(0).toUpperCase()}
+      </span>
+      <div className="audit-log__stack">
+        <span className="audit-log__strong">{user.name}</span>
+        <span className="audit-log__muted">{roleLabel(user.role)}</span>
+      </div>
+    </div>
+  );
+}
 
 function RecordCell({ entry }) {
   const href = recordHref(entry);
@@ -22,31 +48,26 @@ function RecordCell({ entry }) {
 }
 
 const COLUMNS = [
-  { key: 'when', header: 'When', render: (e) => <span className="audit-log__when">{formatWhen(e.createdAt)}</span> },
-  {
-    key: 'user',
-    header: 'User',
-    render: (e) =>
-      e.user ? (
-        <div className="audit-log__stack">
-          <span className="audit-log__strong">{e.user.name}</span>
-          <span className="audit-log__muted">{roleLabel(e.user.role)}</span>
-        </div>
-      ) : (
-        <span className="audit-log__muted">Unknown user</span>
-      ),
-  },
+  { key: 'when', header: 'When', render: (e) => <When value={e.createdAt} /> },
+  { key: 'user', header: 'User', render: (e) => <UserCell user={e.user} /> },
   {
     key: 'action',
     header: 'Action',
-    render: (e) => (
-      <div className="audit-log__stack audit-log__action">
-        <span>{e.summary}</span>
-        <span>
-          <Badge tone={moduleTone(e.module)}>{moduleLabel(e.module)}</Badge>
-        </span>
-      </div>
-    ),
+    render: (e) => {
+      const Icon = moduleIcon(e.module);
+      const failed = e.action === 'sign_in_failed';
+      return (
+        <div className="audit-log__stack audit-log__action">
+          <span className={failed ? 'audit-log__failed' : undefined}>{e.summary}</span>
+          <span>
+            <Badge tone={failed ? 'danger' : moduleTone(e.module)}>
+              <Icon size={12} aria-hidden="true" className="audit-log__badge-icon" />
+              {moduleLabel(e.module)}
+            </Badge>
+          </span>
+        </div>
+      );
+    },
   },
   { key: 'record', header: 'Record', render: (e) => <RecordCell entry={e} /> },
   { key: 'ip', header: 'IP', render: (e) => <span className="audit-log__muted">{e.ip || '—'}</span> },
