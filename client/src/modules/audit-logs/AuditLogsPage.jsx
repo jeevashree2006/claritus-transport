@@ -9,6 +9,8 @@ import { getErrorMessage } from '../../services/api';
 import AuditEntryModal from './components/AuditEntryModal';
 import AuditFilters from './components/AuditFilters';
 import AuditLogTable from './components/AuditLogTable';
+import AuditStats from './components/AuditStats';
+import ModuleChips from './components/ModuleChips';
 import { downloadAuditLogExcel, fetchAuditLogOptions, fetchAuditLogs } from './services/auditLogService';
 import { dayBoundary } from './utils/auditFormat';
 import './AuditLogsPage.css';
@@ -71,6 +73,16 @@ export default function AuditLogsPage() {
     setPage(1);
   }, []);
 
+  // A stat card or module chip: start from the current filters, change only what it sets.
+  const pick = useCallback(
+    (changes) => {
+      const next = { ...applied, ...changes };
+      setDraft(next);
+      apply(next);
+    },
+    [applied, apply]
+  );
+
   const clearFilters = () => {
     setDraft(EMPTY_FILTERS);
     apply(EMPTY_FILTERS);
@@ -113,18 +125,13 @@ export default function AuditLogsPage() {
       {exportError && <Alert tone="danger">{exportError}</Alert>}
       {exportWarning && <Alert tone="warning">{exportWarning}</Alert>}
 
-      <Alert tone="info" title="What is audited server-side">
-        Sign-ins (successful and failed), transporters (create, edit, activate or deactivate, bank details submitted,
-        approved or rejected, with previous and new values; account numbers are masked), every requirement stage from
-        the requirement history (created, enquiry, quotations, rate approval, booking, trip milestones, POD and
-        payment), settings saves and resets (with previous and new values), and Excel exports of this log. Requirement
-        history records what happened but not field-level previous values. Steps the AI agent takes on its own
-        (WhatsApp enquiries, quotes, reminders, vehicle details and POD checks) are listed with the user "AI agent".
-      </Alert>
+      <AuditStats options={options} applied={applied} onPick={pick} />
+
 
       <AuditFilters draft={draft} options={options} onChange={setDraft} onApply={apply} />
 
       <Card className="audit-log__results" bodyClassName="audit-log__results-body">
+        <ModuleChips modules={options?.modules || []} active={applied.module} onPick={(module) => pick({ module, action: '' })} />
         {error ? (
           <div className="audit-log__state">
             <Alert tone="danger">{error}</Alert>
