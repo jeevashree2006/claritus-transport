@@ -10,11 +10,18 @@ import './Logo.css';
  *   variant  'full'  - emblem + wordmark (default)
  *            'mark'  - emblem only (collapsed sidebar, small spaces)
  *   size     'sm' | 'md' | 'lg'  - controls the logo height
+ *   crispTagline  true: show the logo without its small "WASTE MANAGEMENT COMPANY" line and write that
+ *                 line as real text under it instead. At sidebar size the line in the logo is only a few
+ *                 pixels tall; text stays readable.
  */
-export const LOGO_SRC = '/brand/claritas-logo.jpg'; // official Claritas Recyclers artwork, used unmodified
+// Sharp vector logo traced from the official Claritas Recyclers artwork (claritas-logo.jpg): same shapes and
+// colours, transparent background, crisp at any size. The original JPG stays in public/brand/.
+export const LOGO_SRC = '/brand/claritas-logo-sharp.svg';
+// Same logo without its small "WASTE MANAGEMENT COMPANY" line (the full emblem is kept).
+export const LOGO_NOTAG_SRC = '/brand/claritas-logo-sharp-notag.svg';
 export const LOGO_MARK_SRC = '/brand/claritas-mark.svg';
 
-export function Logo({ variant = 'full', size = 'md', className = '' }) {
+export function Logo({ variant = 'full', size = 'md', className = '', crispTagline = false }) {
   const [failed, setFailed] = useState(false);
   const classes = ['logo', `logo--${variant}`, `logo--${size}`, className].filter(Boolean).join(' ');
 
@@ -29,6 +36,17 @@ export function Logo({ variant = 'full', size = 'md', className = '' }) {
             Claritas
           </span>
         )}
+      </span>
+    );
+  }
+
+  if (variant === 'full' && crispTagline) {
+    return (
+      <span className={`${classes} logo--crisp`} role="img" aria-label="Claritas Recyclers - Waste management company">
+        <img src={LOGO_NOTAG_SRC} alt="" className="logo__img" onError={() => setFailed(true)} />
+        <span className="logo__tagline" aria-hidden="true">
+          Waste Management Company
+        </span>
       </span>
     );
   }

@@ -20,13 +20,8 @@
   height: 100%;
   width: auto;
   max-width: none;
-  /* The official artwork has a black background. "lighten" lets the dark panel behind it
-     show through instead, while the white letters and orange emblem keep their colours.
-     The image file itself is not modified. */
-  mix-blend-mode: lighten;
-  /* "RECYCLERS" and "WASTE MANAGEMENT COMPANY" are light grey in the artwork; extra contrast
-     turns them white. Black stays black, so the blend above still hides the background. */
-  filter: contrast(1.25) brightness(1.1);
+  /* The sharp SVG has a transparent background, so no blending is needed on the dark panels. */
+
 }
 
 /* ---- Text fallback (shown until the logo file is added) ---------------- */
@@ -53,4 +48,37 @@
   font-size: calc(var(--logo-height) * 0.5);
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* ---- Crisp tagline: artwork cropped above its tagline + the tagline as real text ---- */
+.logo--crisp {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  height: auto;
+}
+
+/* The logo (no tagline) at full height, so the emblem is never cut. */
+.logo--crisp .logo__img {
+  display: block;
+  height: var(--logo-height);
+}
+
+.logo__tagline {
+  display: block;
+  /* Under "RECYCLERS", like in the original artwork (x 424-890 of 898). */
+  width: calc(var(--logo-height) * 898 / 201 * 0.52);
+  margin-left: calc(var(--logo-height) * 898 / 201 * 0.472);
+  padding-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.45);
+  color: #fff;
+  font-size: 7.5px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-align: justify;
+  text-align-last: justify;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
