@@ -5,8 +5,6 @@
 }
 
 .app-layout__main {
-  /* a soft wash of the menu's blue under the top bar, fading into the page */
-  background: linear-gradient(180deg, rgba(12, 42, 94, 0.07) 0, rgba(12, 42, 94, 0) 260px);
   display: flex;
   flex-direction: column;
   flex: 1;
