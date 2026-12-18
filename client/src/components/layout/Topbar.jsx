@@ -20,6 +20,8 @@ export default function Topbar({ onMenuClick, menuOpen }) {
     navigate('/login', { replace: true });
   };
 
+  const roleLabel = ROLE_LABELS[user?.role] || user?.role;
+
   return (
     <header className="topbar">
       <Button
@@ -39,15 +41,21 @@ export default function Topbar({ onMenuClick, menuOpen }) {
       <div className="topbar__actions">
         <NotificationsBell />
 
+        {/* Signed-in user and sign-out in one rounded chip. */}
         <div className="topbar__user">
-          <Avatar name={user?.name} />
+          <Avatar name={user?.name} className="topbar__avatar" />
           <div className="topbar__user-text">
             <span className="topbar__user-name">{user?.name}</span>
-            <span className="topbar__user-role">{ROLE_LABELS[user?.role] || user?.role}</span>
+            {/* The role only when it says something the name doesn't ("Administrator" twice looks odd). */}
+            {roleLabel && roleLabel.toLowerCase() !== String(user?.name || '').trim().toLowerCase() && (
+              <span className="topbar__user-role">{roleLabel}</span>
+            )}
           </div>
+          <span className="topbar__user-divider" aria-hidden="true" />
+          <button type="button" className="topbar__signout" onClick={handleSignOut} aria-label="Sign out" title="Sign out">
+            <LogOut size={17} aria-hidden="true" />
+          </button>
         </div>
-
-        <Button variant="ghost" icon={LogOut} onClick={handleSignOut} aria-label="Sign out" title="Sign out" />
       </div>
     </header>
   );

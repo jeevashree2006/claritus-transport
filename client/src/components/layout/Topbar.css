@@ -265,8 +265,51 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 0 var(--space-2) 0 var(--space-3);
-  border-left: 1px solid var(--color-secondary-light);
+  margin-left: var(--space-2);
+  padding: 4px 4px 4px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* Avatar with a gradient ring. */
+.topbar__avatar {
+  width: 36px;
+  height: 36px;
+  background: linear-gradient(135deg, #2f6bff, #6a4cff) !important;
+  color: #fff !important;
+  font-weight: var(--font-weight-bold);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.topbar__user-divider {
+  width: 1px;
+  height: 24px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.topbar__signout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-on-secondary-muted);
+  cursor: pointer;
+  transition: background var(--transition-base), color var(--transition-base);
+}
+
+.topbar__signout:hover {
+  background: rgba(239, 68, 68, 0.18);
+  color: #ff8a8a;
+}
+
+.topbar__signout:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
 .topbar__user-text {
@@ -277,7 +320,9 @@
 }
 
 .topbar__user-name {
+  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
+  color: var(--color-on-secondary);
   white-space: nowrap;
 }
 
@@ -344,6 +389,6 @@
   }
 
   .topbar__user {
-    padding: 0 var(--space-1) 0 var(--space-2);
+    gap: var(--space-2);
   }
 }

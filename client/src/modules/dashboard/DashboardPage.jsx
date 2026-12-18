@@ -11,7 +11,6 @@ import {
   CircleCheckBig,
   ClipboardList,
   RefreshCw,
-  ShieldCheck,
   Trophy,
   Truck,
 } from 'lucide-react';
@@ -20,7 +19,6 @@ import { ROLES } from '../../config/roles';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
 import ActivityChart from './components/ActivityChart';
-import AlertsList from './components/AlertsList';
 import DashboardSkeleton from './components/DashboardSkeleton';
 import DonutChart from './components/DonutChart';
 import KpiCard from './components/KpiCard';
@@ -136,7 +134,7 @@ export default function DashboardPage() {
     );
   }
 
-  const { kpis, tripStatus, requirementsByStage, recentRequirements, alerts } = data;
+  const { kpis, tripStatus, requirementsByStage, recentRequirements } = data;
   // Added fields – fall back gracefully if an older server does not send them.
   const settlement = data.settlement;
   const topTransporters = data.topTransporters || [];
@@ -244,7 +242,8 @@ export default function DashboardPage() {
         <StagePipeline items={requirementsByStage} />
       </Card>
 
-      <div className="dashboard__row dashboard__row--wide-left">
+      {/* Alerts and exceptions are shown only in the notification bell (top bar), not here. */}
+      <div>
         <Card
           title="Recent requirements"
           icon={ClipboardList}
@@ -258,27 +257,8 @@ export default function DashboardPage() {
             onRowClick={canOpenRecords ? (row) => navigate(`/requirements?id=${encodeURIComponent(row.id)}`) : undefined}
           />
         </Card>
-        <Card title="Alerts and exceptions" icon={AlertTriangle}>
-          {alerts.length > 0 ? (
-            <AlertsList items={canOpenRecords ? alerts : alerts.map(({ to: _to, ...rest }) => rest)} />
-          ) : (
-            <div className="dashboard__all-clear">
-              <span className="dashboard__all-clear-icon" aria-hidden="true">
-                <ShieldCheck size={24} />
-              </span>
-              <p className="dashboard__all-clear-title">All clear</p>
-              <p className="dashboard__all-clear-text">Nothing needs attention right now.</p>
-            </div>
-          )}
-        </Card>
       </div>
 
-      <p className="dashboard__note">
-        Cards, trip status, settlement, top transporters, stages and recent requirements cover requirements created{' '}
-        {periodLabel}; card trend lines show them by creation date. Alerts cover
-        every open requirement. A vehicle counts as delayed when it is not loaded {data.lateAfterMinutes} minutes after
-        its expected reporting time (Settings › Trips & Follow-up).
-      </p>
     </div>
   );
 }

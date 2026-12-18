@@ -51,13 +51,31 @@
   color: var(--color-text-muted);
 }
 
+/* Role in a gradient box: blue for the administrator, green for the MD. */
 .signed-in__badge {
-  padding: 1px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--tone-soft);
-  color: var(--tone);
+  --badge-from: #2f6bff;
+  --badge-to: #6a4cff;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 12px;
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, var(--badge-from) 0%, var(--badge-to) 100%);
+  color: #fff;
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--badge-to) 35%, transparent);
+}
+
+.signed-in--md .signed-in__badge {
+  --badge-from: #12a150;
+  --badge-to: #0e8a8a;
+}
+
+.signed-in--other .signed-in__badge {
+  --badge-from: #64748b;
+  --badge-to: #475569;
 }
 
 .signed-in__date {
@@ -77,4 +95,57 @@
   .signed-in__date {
     width: 100%;
   }
+}
+
+/* ---- The whole greeting in one gradient box --------------------------------- */
+.signed-in {
+  --box-from: #2f6bff;
+  --box-to: #6a4cff;
+  position: relative;
+  padding: var(--space-5) var(--space-6, 24px);
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.22), transparent 45%),
+    linear-gradient(120deg, var(--box-from) 0%, var(--box-to) 100%);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--box-to) 30%, transparent);
+  overflow: hidden;
+}
+
+.signed-in--md {
+  --box-from: #12a150;
+  --box-to: #0e8a8a;
+}
+
+.signed-in--other {
+  --box-from: #64748b;
+  --box-to: #475569;
+}
+
+.signed-in .signed-in__icon {
+  width: 52px;
+  height: 52px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+.signed-in .signed-in__hello {
+  font-size: 1.4rem;
+  font-weight: var(--font-weight-bold);
+  color: #fff;
+}
+
+/* Inside the gradient box the role is a white glass pill. */
+.signed-in .signed-in__badge {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  box-shadow: none;
+}
+
+.signed-in .signed-in__date {
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-weight: var(--font-weight-medium);
 }
