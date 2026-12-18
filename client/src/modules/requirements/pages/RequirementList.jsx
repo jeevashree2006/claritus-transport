@@ -219,6 +219,20 @@ export default function RequirementList({ nav }) {
             </Button>
           ))}
         </div>
+        {/* Filters on the right of the tabs; its fields and chips open as full rows under them. */}
+        <RequirementFilters
+          stage={stage}
+          onStageChange={changeStage}
+          filters={filters}
+          onFiltersChange={changeFilters}
+          onClearAll={clearAllFilters}
+          vehicles={vehicleOptions}
+          transporters={transporterOptions}
+          stageDisabled={filter === 'closed'}
+        />
+      </div>
+
+      <div className="req-toolbar req-toolbar--search">
         <div className="req-toolbar__tools">
           <SearchInput
             className="req-search"
@@ -238,17 +252,6 @@ export default function RequirementList({ nav }) {
           />
         </div>
       </div>
-
-      <RequirementFilters
-        stage={stage}
-        onStageChange={changeStage}
-        filters={filters}
-        onFiltersChange={changeFilters}
-        onClearAll={clearAllFilters}
-        vehicles={vehicleOptions}
-        transporters={transporterOptions}
-        stageDisabled={filter === 'closed'}
-      />
 
       {error && <Alert tone="danger">{error}</Alert>}
 
