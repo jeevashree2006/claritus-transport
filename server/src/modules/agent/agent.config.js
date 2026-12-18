@@ -59,6 +59,8 @@ export const agentConfig = {
   // A quote below this (e.g. "56" when they mean ₹56,000) is flagged "Check amount": not ranked,
   // and the transporter is asked to confirm the full amount.
   minQuoteAmount: int('AGENT_MIN_QUOTE_AMOUNT', 1000),
+  // yes: ask the transporter to confirm the vehicle and driver details before booking; otherwise book as soon as they are all in.
+  confirmTripDetails: String(process.env.AGENT_CONFIRM_TRIP_DETAILS || '').trim().toLowerCase() === 'yes',
 
   // A quote above the "too high" limit is flagged too: the transporter is asked to confirm it.
   // Limit = highest past approved rate on the route x highQuoteFactor; with no history, distance x maxRatePerKm.

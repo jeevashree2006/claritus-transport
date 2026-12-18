@@ -629,6 +629,19 @@ export async function askTripStep(c, r, t, lang, { again = false } = {}) {
   } else if (!c.reporting_at) {
     step = c.step === 'time_typing' ? 'time_typing' : 'time';
     key = step === 'time_typing' ? 'askTimeType' : 'askTime';
+  } else if (!agentConfig.confirmTripDetails) {
+    // Everything is in: no "please check" question. The booking is made at once (autoBookVehicles) and the
+    // transporter gets "Booking confirmed". Set AGENT_CONFIRM_TRIP_DETAILS=yes to ask them to confirm first.
+    await pool.query("UPDATE agent_contacts SET status = 'replied', step = 'done' WHERE id = ?", [c.id]);
+    await svc.addHistory(
+      pool,
+      r,
+      STAGE.BOOKING,
+      'agent_trip_details',
+      `${t.name} sent vehicle ${c.vehicle_no}, driver ${c.driver_name} (${c.driver_mobile}) on WhatsApp`
+    );
+    svc.kickWorker(); // autoBookVehicles books it and confirms on WhatsApp
+    return;
   } else {
     step = 'confirm';
     key = 'confirmTrip';
