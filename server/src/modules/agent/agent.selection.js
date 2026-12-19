@@ -1,10 +1,11 @@
 /**
  * Which transporters get the enquiry.
  *
- *  1. Transporters who did trips on this route before (either direction), most trips first,
- *     then the most recent trip. When at least one transporter has done the route, ONLY they
- *     get the enquiry (up to the maximum) - nobody else is added.
- *  2. Only if nobody has done this route before: transporters who took the most orders overall
+ *  1. Route-based transporters, either direction: first those who did trips on this route before
+ *     (most trips first, then the most recent), then those who list this route under "Regular
+ *     routes" on the Transporters page. When there is at least one route-based transporter, ONLY
+ *     they get the enquiry (up to the maximum) - nobody else is added.
+ *  2. Only if there is no route-based transporter: transporters who took the most orders overall
  *     (most bookings first, then the most recent booking).
  *  3. If still fewer than the minimum (a brand-new system with little history): other active
  *     transporters, those based in the loading city first, so the enquiry always goes out.
@@ -16,17 +17,41 @@ import { agentConfig } from './agent.config.js';
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// Spellings of the same place, so "Bangalore" in Regular routes matches a "Bengaluru" requirement.
+const PLACE_ALIASES = { bangalore: 'bengaluru', bengalooru: 'bengaluru', madras: 'chennai', pondicherry: 'puducherry', pondy: 'puducherry', trichy: 'tiruchirappalli', coimbatore: 'coimbatore', cbe: 'coimbatore' };
+const placeKey = (name) => {
+  const k = String(name || '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  return PLACE_ALIASES[k] || k;
+};
+
+/**
+ * True when the free-text "Regular routes" (e.g. "Chennai - Bengaluru, Hosur to Pune") lists a route between
+ * the two places, in either direction. Both ends must be named in the same route.
+ */
+export function listsRoute(regularRoutes, fromName, toName) {
+  const from = placeKey(fromName);
+  const to = placeKey(toName);
+  if (!regularRoutes || !from || !to || from === to) return false;
+  return String(regularRoutes)
+    .split(/[,;\n|]+/)
+    .some((route) => {
+      const ends = route.split(/\s*(?:\u2013|\u2014|\u2192|->|-|\bto\b)\s*/i).map(placeKey).filter(Boolean);
+      return ends.includes(from) && ends.includes(to);
+    });
+}
+
 export async function selectTransporters(db, req) {
   const max = Math.max(agentConfig.maxTransporters, 1);
   const min = Math.min(Math.max(agentConfig.minTransporters, 1), max);
 
   const [rows] = await db.query(
-    `SELECT t.id, t.name, t.city, t.whatsapp,
+    `SELECT t.id, t.name, t.city, t.whatsapp, t.regular_routes, lf.name AS fromName, lt.name AS toName,
             COALESCE(rt.trips, 0) AS routeTrips, rt.lastTrip AS routeLast,
             COALESCE(al.trips, 0) AS allTrips, al.lastTrip AS allLast,
             (LOWER(TRIM(t.city)) = LOWER(TRIM(lf.name))) AS basedInLoadingCity
        FROM transporters t
        JOIN locations lf ON lf.id = ?
+       JOIN locations lt ON lt.id = ?
        LEFT JOIN (
          SELECT b.transporter_id, COUNT(*) AS trips, MAX(b.booked_at) AS lastTrip
            FROM requirement_bookings b JOIN requirements r ON r.id = b.requirement_id
@@ -40,18 +65,24 @@ export async function selectTransporters(db, req) {
           GROUP BY b.transporter_id
        ) al ON al.transporter_id = t.id
       WHERE t.is_active = 1 AND t.whatsapp IS NOT NULL AND TRIM(t.whatsapp) <> ''`,
-    [req.from_location_id, req.id, req.from_location_id, req.to_location_id, req.to_location_id, req.from_location_id, req.id]
+    [req.from_location_id, req.to_location_id, req.id, req.from_location_id, req.to_location_id, req.to_location_id, req.from_location_id, req.id]
   );
 
   const time = (d) => (d ? new Date(d).getTime() : 0);
+  const listed = (t) => listsRoute(t.regular_routes, t.fromName, t.toName);
   const route = rows
     .filter((t) => t.routeTrips > 0)
     .sort((a, b) => b.routeTrips - a.routeTrips || time(b.routeLast) - time(a.routeLast) || a.name.localeCompare(b.name));
+  // Next: transporters who list this route as a regular route but have not done it with us yet.
+  const listedRoute = rows
+    .filter((t) => !t.routeTrips && listed(t))
+    .sort((a, b) => b.allTrips - a.allTrips || a.name.localeCompare(b.name));
+  const routeBased = new Set([...route, ...listedRoute].map((t) => t.id));
   const frequent = rows
-    .filter((t) => !t.routeTrips && t.allTrips > 0)
+    .filter((t) => !routeBased.has(t.id) && t.allTrips > 0)
     .sort((a, b) => b.allTrips - a.allTrips || time(b.allLast) - time(a.allLast) || a.name.localeCompare(b.name));
   const others = rows
-    .filter((t) => !t.routeTrips && !t.allTrips)
+    .filter((t) => !routeBased.has(t.id) && !t.allTrips)
     .sort((a, b) => Number(b.basedInLoadingCity) - Number(a.basedInLoadingCity) || a.name.localeCompare(b.name));
 
   const picks = [];
@@ -60,7 +91,10 @@ export async function selectTransporters(db, req) {
   for (const t of route) {
     add(t, 'route', `Did ${plural(t.routeTrips, 'trip')} on this route, last on ${fmtDate(t.routeLast)}`);
   }
-  // Someone has done this route before: send only to them.
+  for (const t of listedRoute) {
+    add(t, 'route', 'Lists this route under Regular routes');
+  }
+  // Someone is route-based (did it before, or lists it as a regular route): send only to them.
   const routeOnly = picks.length > 0;
   for (const t of routeOnly ? [] : frequent) {
     add(t, 'frequent', `Frequent transporter: ${plural(t.allTrips, 'order')} in total, last on ${fmtDate(t.allLast)}`);
@@ -78,7 +112,7 @@ export async function selectTransporters(db, req) {
 
   // e.g. "1 did this route before, 3 have no trips yet"
   const summary = [
-    counts.route && `${counts.route} did this route before`,
+    counts.route && `${counts.route} on this route (did it before or list it as a regular route)`,
     counts.frequent && `${counts.route ? '' : 'nobody did this route before, so '}${counts.frequent} frequent transporter${counts.frequent === 1 ? '' : 's'}`,
     counts.other && `${counts.other} ha${counts.other === 1 ? 's' : 've'} no trips yet`,
   ]
