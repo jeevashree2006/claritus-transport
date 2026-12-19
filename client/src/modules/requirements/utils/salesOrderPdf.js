@@ -84,8 +84,10 @@ export async function downloadSalesOrderPdf(rawData) {
     font(16, 'bold', [255, 255, 255]);
     doc.text('CLARITAS', M + 6, y + 13.5);
   }
-  font(17, 'bold', [255, 255, 255]);
-  doc.text('Sales Order', M + inner - 6, y + headH / 2 + 2.2, { align: 'right' });
+  font(16, 'bold', [255, 255, 255]);
+  doc.text('SALES ORDER', M + inner - 6, y + 10, { align: 'right', charSpace: 0.6 });
+  font(9, 'normal', [200, 204, 222]);
+  doc.text(String(data.meta[1][1] || ''), M + inner - 6, y + 16, { align: 'right' });
   y += headH;
 
   // ---- Summary row: three cells
@@ -189,9 +191,31 @@ export async function downloadSalesOrderPdf(rawData) {
     y += 6;
     const sumW = 100;
     const sx = M + inner - sumW;
-    data.summary.forEach((row) => {
+    const top = y;
+    // Left: payment status and the amount in words
+    if (data.status) {
+      const colors = { paid: [27, 122, 71], part: [138, 90, 0], pending: [178, 58, 46] };
+      font(8, 'bold', colors[data.status.tone] || MUTED);
+      doc.text(data.status.label.toUpperCase(), M, y + 4);
+    }
+    font(7.5, 'bold', MUTED);
+    doc.text('AMOUNT IN WORDS', M, y + 12);
+    font(9.5, 'bold');
+    doc.text(doc.splitTextToSize(data.words || '', sx - M - 8), M, y + 17.5);
+    data.summary.forEach((row, idx) => {
+      const last = idx === data.summary.length - 1;
       const h = row.note ? 11 : 8;
-      ensure(h);
+      ensure(h + 2);
+      if (last) {
+        y += 2;
+        doc.setFillColor(...NAVY);
+        doc.roundedRect(sx - 3, y, sumW + 6, 10, 1.5, 1.5, 'F');
+        font(11, 'bold', [255, 255, 255]);
+        doc.text(row.label, sx, y + 6.6);
+        doc.text(money(row.amount), sx + sumW, y + 6.6, { align: 'right' });
+        y += 10;
+        return;
+      }
       doc.setDrawColor(...BORDER);
       doc.line(sx, y + h, sx + sumW, y + h);
       font(row.strong ? 10.5 : 9.5, row.strong ? 'bold' : 'normal', row.strong ? TEXT : MUTED);
@@ -204,6 +228,7 @@ export async function downloadSalesOrderPdf(rawData) {
       }
       y += h;
     });
+    y = Math.max(y, top + 26);
   }
 
   // ---- Payments made
@@ -227,8 +252,23 @@ export async function downloadSalesOrderPdf(rawData) {
     });
   }
 
+  // ---- Signatures
+  y += 16;
+  ensure(30);
+  const half = (inner - 20) / 2;
+  [['Prepared by', 'Claritas Transport'], ['Authorised signatory', data.company]].forEach(([label, name], i) => {
+    const x = M + i * (half + 20);
+    doc.setDrawColor(...MUTED);
+    doc.line(x, y, x + half, y);
+    font(7.5, 'normal', MUTED);
+    doc.text(label, x, y + 4.5);
+    font(9.5, 'bold');
+    doc.text(String(name || ''), x, y + 9.5);
+  });
+  y += 16;
+
   // ---- Footer note
-  y += 6;
+
   const note = doc.splitTextToSize(data.footer, inner - 10);
   const noteH = note.length * 4 + 6;
   ensure(noteH);
