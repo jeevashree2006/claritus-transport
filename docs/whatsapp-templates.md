@@ -1,12 +1,14 @@
-# WhatsApp message templates (Tamil and English)
+# WhatsApp message templates (Tamil, English and Telugu)
 
 WhatsApp only lets the agent start a conversation, or write after 24 hours of silence, with a
 **template approved by Meta**. Inside the 24 hours (for example right after a transporter taps a
 button) the agent sends normal chat messages with buttons and lists, and no template is needed.
 
 Create these in **WhatsApp Manager → Message templates**, category **Utility**. Each template is
-added twice under the **same name**: once with language **Tamil (ta)** and once **English (en)**.
-The language question is added once, in English, because it is bilingual.
+added three times under the **same name**: with language **Tamil (ta)**, **English (en)** and **Telugu (te)**.
+The language question is added once, in English, because it lists all three languages. Telugu
+templates are optional: until one is approved, Telugu transporters get the chat message instead
+(delivered inside the 24-hour window).
 
 Rules that keep the agent and the templates in step:
 
@@ -30,11 +32,17 @@ English (en) only. No variables.
 வணக்கம் 🙏 Claritas Recyclers-ல இருந்து பேசறோம்.
 எந்த மொழியில பேசலாம்?
 
+నమస్కారం 🙏 Claritas Recyclers నుండి మాట్లాడుతున్నాం.
+ఏ భాషలో మాట్లాడాలి?
+
 Hello 🙏 This is Claritas Recyclers.
 Which language do you prefer?
 ```
 
-Quick replies: `தமிழ்` · `English`
+Quick replies: `தமிழ்` · `తెలుగు` · `English`
+
+If this template was approved earlier with two buttons, create it again (or a new version) with the
+three buttons above.
 
 ## 2. `transport_enquiry` (setting `WHATSAPP_TEMPLATE_ENQUIRY`)
 
@@ -71,6 +79,21 @@ Is a truck available?
 ```
 Quick replies: `✅ Truck available` · `❌ No truck` · `📞 Call me`
 
+Telugu (te)
+```
+నమస్కారం 🙏
+కొత్త లోడ్ ఉంది 🚛
+
+📍 {{2}} ({{3}})
+📦 {{4}} · {{5}}
+🚚 {{6}}
+📅 {{7}}
+🔖 {{1}}
+
+వాహనం దొరుకుతుందా?
+```
+Quick replies: `✅ వాహనం ఉంది` · `❌ వాహనం లేదు` · `📞 కాల్ చేయండి`
+
 ## 3. `transport_enquiry_reminder` (setting `WHATSAPP_TEMPLATE_REMINDER`)
 
 Variables: `{{1}}` requirement no · `{{2}}` route · `{{3}}` loading date
@@ -90,6 +113,14 @@ Do you have a truck?
 🔖 {{1}}
 ```
 Quick replies: `✅ Truck available` · `🙅 Skip this load` · `📞 Call me`
+
+Telugu (te)
+```
+{{2}} లోడ్ ({{3}}) కోసం మీ సమాధానం ఇంకా రాలేదు 🙂
+వాహనం ఉందా?
+🔖 {{1}}
+```
+Quick replies: `✅ వాహనం ఉంది` · `🙅 ఈ లోడ్ వద్దు` · `📞 కాల్ చేయండి`
 
 ## 4. `transport_trip_details` (setting `WHATSAPP_TEMPLATE_TRIP_DETAILS`)
 
@@ -117,6 +148,17 @@ Please send the truck number
 ```
 Quick reply: `📞 Call me`
 
+Telugu (te)
+```
+శుభవార్త 🎉 మీ {{3}} రేటు ఓకే అయింది!
+{{2}}, {{4}}
+🔖 {{1}}
+
+వాహనం నంబర్ పంపండి
+(ఉదా: TN 70 AB 4521)
+```
+Quick replies: `📞 కాల్ చేయండి`
+
 ## 5. `transport_pod_request` (setting `WHATSAPP_TEMPLATE_POD_REQUEST`)
 
 Variables: `{{1}}` requirement no · `{{2}}` route
@@ -138,6 +180,15 @@ Is the delivery done? 📦
 Please take a photo of the signed and stamped received copy and send it here 📸
 ```
 Quick replies: `📸 Sending now` · `🕘 Tomorrow`
+
+Telugu (te)
+```
+డెలివరీ అయిందా? 📦
+{{2}} · {{1}}
+
+సంతకం, స్టాంప్ వేసిన రిసీవ్డ్ కాపీ ఫోటో తీసి ఇక్కడే పంపండి 📸
+```
+Quick replies: `📸 ఇప్పుడు పంపుతా` · `🕘 రేపు ఇస్తా`
 
 ## 6. `transport_pod_rejected` (setting `WHATSAPP_TEMPLATE_POD_REJECTED`)
 
@@ -161,6 +212,15 @@ Reason: {{3}}
 Please send it again with the stamp and signature clearly visible 📸
 ```
 Quick replies: `📸 Send again` · `📞 Call me`
+
+Telugu (te)
+```
+మీ POD తిరస్కరించబడింది ❌
+కారణం: {{3}}
+{{2}} · {{1}}
+సరైన POD మళ్లీ పంపండి (స్టాంప్, సంతకం స్పష్టంగా కనిపించాలి) 📸
+```
+Quick replies: `📸 మళ్లీ పంపుతా` · `📞 కాల్ చేయండి`
 
 ---
 

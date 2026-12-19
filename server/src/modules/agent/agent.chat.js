@@ -24,7 +24,7 @@ import {
   wantsCall,
   wantsResend,
 } from './agent.answer.js';
-import { DEFAULT_LANG, LANGS, choicesOf, greetName, isoDate, money, plain, say } from './agent.messages.js';
+import { DEFAULT_LANG, LANGS, LANG_NAME, choicesOf, greetName, isoDate, money, plain, say } from './agent.messages.js';
 import { isBackOut, normaliseMobile, readQuote, readTripDetails, ruleQuote } from './agent.reader.js';
 import * as svc from './agent.service.js';
 
@@ -44,6 +44,9 @@ async function contactRow(id) {
 }
 
 const setStep = (contactId, step) => pool.query('UPDATE agent_contacts SET step = ?, last_asked_at = NOW() WHERE id = ?', [step, contactId]);
+
+/** 'lang_te' -> 'te' for a language button; null for any other id. */
+const tapLang = (id) => (/^lang_[a-z]{2}$/.test(String(id || '')) && LANGS.includes(String(id).slice(5)) ? String(id).slice(5) : null);
 
 /** The language a transporter chose; DEFAULT_LANG when they never did. */
 export async function langOf(transporterId, db = pool) {
@@ -225,10 +228,10 @@ async function answer(base, question, extra, { silent = false } = {}) {
 const TRUCK_NO_RE = /\b(?!rs)[A-Z]{2}[ \t-]?\d{1,2}[ \t-]?[A-Z]{1,3}[ \t-]?\d{4}\b/i;
 
 // Short typed answers that mean the same as a button ("vandi irukku", "sari", "illa", "naane ottuven").
-const TYPED_YES = /^(yes|ya|yeah|yup|ok|okay|k|sari|seri|correct|confirm|done|ready|available|aama|aamam|irukku|iruku|vandi\s+irukku|vandi\s+iruku|vandi\s+ready|ஆமா|ஆமாம்|சரி|இருக்கு|வண்டி\s+இருக்கு)(?![\p{L}\p{M}\p{N}_])/iu;
-const TYPED_NO = /^(no|nope|illa|illai|ila|vandi\s+illa|vandi\s+ila|not\s+available|nahi|இல்ல|இல்லை|வண்டி\s+இல்ல)(?![\p{L}\p{M}\p{N}_])/iu;
-const TYPED_CHANGE = /(?<![\p{L}\p{M}\p{N}_])(change|maathu|mathu|maathanum|mathanum|wrong|thappu|மாத்த|தப்பு)(?![\p{L}\p{M}\p{N}_])/iu;
-const TYPED_ME = /(?<![\p{L}\p{M}\p{N}_])(naane|nane|naan\s+(otturen|ottuven|varen)|i\s+am\s+driving|i'?m\s+driving|myself|நானே)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_YES = /^(yes|ya|yeah|yup|ok|okay|k|sari|seri|correct|confirm|done|ready|available|aama|aamam|irukku|iruku|vandi\s+irukku|vandi\s+iruku|vandi\s+ready|avunu|avunandi|sare|undi|vundi|vahanam\s+undi|ஆமா|ஆமாம்|சரி|இருக்கு|வண்டி\s+இருக்கு|అవును|సరే|ఉంది|వాహనం\s+ఉంది)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_NO = /^(no|nope|illa|illai|ila|vandi\s+illa|vandi\s+ila|not\s+available|nahi|ledu|kaadu|vahanam\s+ledu|இல்ல|இல்லை|வண்டி\s+இல்ல|లేదు|కాదు|వాహనం\s+లేదు)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_CHANGE = /(?<![\p{L}\p{M}\p{N}_])(change|maathu|mathu|maathanum|mathanum|wrong|thappu|marchali|maarchali|మార్చ|తప్పు|மாத்த|தப்பு)(?![\p{L}\p{M}\p{N}_])/iu;
+const TYPED_ME = /(?<![\p{L}\p{M}\p{N}_])(naane|nane|naan\s+(otturen|ottuven|varen)|i\s+am\s+driving|i'?m\s+driving|myself|nene|nenu\s+naduputha|నేనే|நானே)(?![\p{L}\p{M}\p{N}_])/iu;
 
 /** A short typed answer to the button question that is waiting, as if they had tapped it; else null. */
 function typedTap(c, body) {
@@ -275,7 +278,7 @@ async function switchLanguage(base, lang, body) {
     r,
     r.current_stage,
     'agent_language',
-    `${t.name} asked to continue in ${lang === 'ta' ? 'Tamil' : 'English'}${body ? ` ("${String(body).slice(0, 80)}")` : ''}`
+    `${t.name} asked to continue in ${LANG_NAME[lang]}${body ? ` ("${String(body).slice(0, 80)}")` : ''}`
   );
   await send(pool, { ...base, lang, key: 'langSwitched' });
   await resendStep({ ...base, lang });
@@ -302,7 +305,7 @@ async function handleRequest(base, body, { useLlm = false } = {}) {
   }
   if (!useLlm) return false;
   const req = await understandRequest(body);
-  if (req?.intent === 'change_language' && (req.language === 'ta' || req.language === 'en')) {
+  if (req?.intent === 'change_language' && LANGS.includes(req.language)) {
     await switchLanguage(base, req.language, body);
     return true;
   }
@@ -865,7 +868,7 @@ export async function handleReply({ contactId, body, tap, silent = false }) {
     if (await handleRequest({ c, r, t, lang: await langOf(t.id) }, body)) return;
   }
 
-  // Only a tap or the language's name ("English", "Tamil", "தமிழ்", "ஆங்கிலம்") chooses the language.
+  // Only a tap or the language's name ("English", "Tamil", "Telugu", "தமிழ்", "తెలుగు") chooses the language.
   const typedLang = c.step === 'language' && !tap && body ? requestedLang(body) : null;
   // A decline or a yes/no ("no truck", "available") is an answer too: it's read below (in English until they choose).
   const answersEnquiry = c.step === 'language' && !tap && body && (typedTap(c, body) || ruleQuote(body).intent === 'decline');
@@ -875,10 +878,11 @@ export async function handleReply({ contactId, body, tap, silent = false }) {
     if (last?.kind !== 'nudge') await send(pool, { c, r, t, key: 'language', lang: null, kind: 'nudge' });
     return;
   }
-  if (tap?.id === 'lang_ta' || tap?.id === 'lang_en' || typedLang) {
-    const lang = tap?.id === 'lang_ta' ? 'ta' : tap?.id === 'lang_en' ? 'en' : typedLang;
+  const tappedLang = tapLang(tap?.id);
+  if (tappedLang || typedLang) {
+    const lang = tappedLang || typedLang;
     await setLang(t.id, lang);
-    await svc.addHistory(pool, r, r.current_stage, 'agent_language', `${t.name} chose ${lang === 'ta' ? 'Tamil' : 'English'} for WhatsApp`);
+    await svc.addHistory(pool, r, r.current_stage, 'agent_language', `${t.name} chose ${LANG_NAME[lang]} for WhatsApp`);
     if (c.step === 'language') {
       if (c.purpose === 'quote' && r.status === 'open' && r.current_stage === STAGE.QUOTATIONS) {
         await send(pool, { c, r, t, key: 'enquiry', lang, args: [r, greetName(t)], kind: 'enquiry' });
@@ -920,8 +924,8 @@ export async function handleNoContact({ transporterId, body, tap, requirementId 
   const base = { c: null, r, t, lang: await langOf(t.id) };
   const id = tap?.id || '';
 
-  if (id === 'lang_ta' || id === 'lang_en') {
-    await setLang(t.id, id === 'lang_ta' ? 'ta' : 'en');
+  if (tapLang(id)) {
+    await setLang(t.id, tapLang(id));
     return r.id;
   }
   if (id === 'pod_now' || id === 'pod_again') {

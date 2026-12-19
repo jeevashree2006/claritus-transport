@@ -112,7 +112,7 @@ export function chatPayload(body, interactive) {
 /**
  * Sends one message. Inside the 24-hour window (the transporter wrote to us recently) it goes as a chat
  * message with its buttons or list; otherwise (or when Meta says the window has closed) as the approved
- * template `templateKind` in the transporter's language (`lang`: 'ta' | 'en').
+ * template `templateKind` in the transporter's language (`lang`: 'ta' | 'en' | 'te').
  * Returns { id, testMode, usedTemplate, unconfirmed? }.
  */
 export async function sendMessage({ to, body, kind, templateKind = kind, templateParams, withinWindow, interactive = null, lang = 'en' }) {
@@ -127,7 +127,7 @@ export async function sendMessage({ to, body, kind, templateKind = kind, templat
 
   const template = templateKind ? agentConfig.whatsapp.templates[templateKind] : null;
   // The bilingual language question is registered in English; everything else in the transporter's language.
-  const templateLanguage = templateKind === 'language' || lang !== 'ta' ? agentConfig.whatsapp.templateLanguage : 'ta';
+  const templateLanguage = templateKind !== 'language' && (lang === 'ta' || lang === 'te') ? lang : agentConfig.whatsapp.templateLanguage;
   const hasTemplate = Boolean(template && templateParams);
   const sendTemplate = () =>
     post({

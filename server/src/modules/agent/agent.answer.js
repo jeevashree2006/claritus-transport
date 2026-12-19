@@ -9,7 +9,7 @@
 import { logger } from '../../utils/logger.js';
 import { isLlmEnabled } from './agent.config.js';
 import { askLLM } from './agent.reader.js';
-import { money } from './agent.messages.js';
+import { LANG_NAME, money } from './agent.messages.js';
 
 // Question words in English, Tamil script and Tamil typed in English letters.
 const QUESTION_WORDS =
@@ -26,8 +26,8 @@ to a road transporter or truck driver. Many are 40-50 years old: use short, simp
 Answer ONLY from the trip facts you are given. If the facts do not answer the question - for example payment terms,
 advance, exact address, contact person, detention or waiting charges, timings that are not listed, or anything about
 other loads - you cannot answer: set can_answer to false. Never promise money, dates or anything not in the facts.
-Write the answer in the language asked for: Tamil = everyday spoken Tamil in Tamil script (English words like
-load, truck, rate, POD are fine); English = plain simple English. At most two short sentences, no greeting.`;
+Write the answer in the language asked for: Tamil = everyday spoken Tamil in Tamil script, Telugu = everyday spoken Telugu in Telugu script (English words like
+load, truck, rate, POD are fine in both); English = plain simple English. At most two short sentences, no greeting.`;
 
 const SCHEMA = {
   type: 'object',
@@ -42,15 +42,18 @@ const SCHEMA = {
 /* ------------------------------------------------------------------ typed requests */
 
 /**
- * "English la venum", "english please", "Tamil la pesunga", "தமிழ்ல சொல்லுங்க" -> 'en' | 'ta'; otherwise null.
+ * "English la venum", "Tamil la pesunga", "Telugu lo matladandi", "தமிழ்ல சொல்லுங்க", "తెలుగులో చెప్పండి" -> 'en' | 'ta' | 'te'; otherwise null.
  * Only short messages without a rate in them count, so "rate 45000, english ok" is still read as a rate.
  */
 export function requestedLang(text) {
   const s = String(text || '').toLowerCase();
   if (!s.trim() || /\d{2,}/.test(s) || s.trim().split(/\s+/).length > 8) return null;
-  const en = /\b(english|inglish|engilish|englis|eng)\b|ஆங்கில|இங்கிலீஷ்|இங்கிலிஷ்/.test(s);
-  const ta = /\b(tamil|thamil|tamizh|thamizh|tamill)\b|தமிழ்/.test(s);
-  return en && !ta ? 'en' : ta && !en ? 'ta' : null;
+  const found = [
+    /\b(english|inglish|engilish|englis|eng)\b|ஆங்கில|இங்கிலீஷ்|இங்கிலிஷ்|ఇంగ్లీష్/.test(s) && 'en',
+    /\b(tamil|thamil|tamizh|thamizh|tamill)\b|தமிழ்|తమిళ్/.test(s) && 'ta',
+    /\b(telugu|telegu|thelugu|telgu|telagu)\b|తెలుగు|தெலுங்கு/.test(s) && 'te',
+  ].filter(Boolean);
+  return found.length === 1 ? found[0] : null;
 }
 
 // "call pannunga", "phone pannunga", "kal pannunga", "call me", "கால் பண்ணுங்க", "koopidunga"
@@ -71,7 +74,7 @@ const REQUEST_SCHEMA = {
       description:
         'change_language = wants the chat in another language; call_me = wants a phone call or to talk to a person; resend = wants the details or the last message again; question = asks for information; other = anything else',
     },
-    language: { type: 'string', enum: ['ta', 'en', ''], description: 'For change_language: ta (Tamil) or en (English); otherwise empty' },
+    language: { type: 'string', enum: ['ta', 'en', 'te', ''], description: 'For change_language: ta (Tamil), en (English) or te (Telugu); otherwise empty' },
   },
   required: ['intent', 'language'],
   additionalProperties: false,
@@ -85,7 +88,7 @@ export async function understandRequest(text) {
   if (!isLlmEnabled() || !String(text || '').trim()) return null;
   try {
     const out = await askLLM(
-      `A transporter wrote this on WhatsApp to the company's transport desk (English, Tamil, or Tamil in English letters):\n"""\n${text}\n"""\nWhat are they asking for?`,
+      `A transporter wrote this on WhatsApp to the company's transport desk (English, Tamil, Telugu, or either in English letters):\n"""\n${text}\n"""\nWhat are they asking for?`,
       REQUEST_SCHEMA,
       { system: SYSTEM, maxTokens: 300 }
     );
@@ -133,7 +136,7 @@ export async function answerQuestion(question, facts, lang) {
   if (!isLlmEnabled()) return { canAnswer: false, answer: '' };
   try {
     const out = await askLLM(
-      `Trip facts:\n${facts}\n\nThe transporter wrote:\n"""\n${question}\n"""\n\nReply language: ${lang === 'ta' ? 'Tamil' : 'English'}.`,
+      `Trip facts:\n${facts}\n\nThe transporter wrote:\n"""\n${question}\n"""\n\nReply language: ${LANG_NAME[lang] || 'English'}.`,
       SCHEMA,
       { system: SYSTEM, maxTokens: 600 }
     );
