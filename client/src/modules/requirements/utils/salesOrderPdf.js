@@ -191,17 +191,6 @@ export async function downloadSalesOrderPdf(rawData) {
     y += 6;
     const sumW = 100;
     const sx = M + inner - sumW;
-    const top = y;
-    // Left: payment status and the amount in words
-    if (data.status) {
-      const colors = { paid: [27, 122, 71], part: [138, 90, 0], pending: [178, 58, 46] };
-      font(8, 'bold', colors[data.status.tone] || MUTED);
-      doc.text(data.status.label.toUpperCase(), M, y + 4);
-    }
-    font(7.5, 'bold', MUTED);
-    doc.text('AMOUNT IN WORDS', M, y + 12);
-    font(9.5, 'bold');
-    doc.text(doc.splitTextToSize(data.words || '', sx - M - 8), M, y + 17.5);
     data.summary.forEach((row, idx) => {
       const last = idx === data.summary.length - 1;
       const h = row.note ? 11 : 8;
@@ -228,7 +217,22 @@ export async function downloadSalesOrderPdf(rawData) {
       }
       y += h;
     });
-    y = Math.max(y, top + 26);
+
+    // Amount in words + status, full width under the totals
+    y += 6;
+    ensure(16);
+    doc.setFillColor(...SOFT);
+    doc.roundedRect(M, y, inner, 13, 1.5, 1.5, 'F');
+    font(7, 'bold', MUTED);
+    doc.text('AMOUNT IN WORDS (FREIGHT AFTER DEDUCTIONS)', M + 5, y + 5);
+    font(9.5, 'bold');
+    doc.text(data.words || '', M + 5, y + 10.2);
+    if (data.status) {
+      const colors = { paid: [27, 122, 71], part: [138, 90, 0], pending: [178, 58, 46] };
+      font(9, 'bold', colors[data.status.tone] || MUTED);
+      doc.text(data.status.label.toUpperCase(), M + inner - 5, y + 7.6, { align: 'right' });
+    }
+    y += 13;
   }
 
   // ---- Payments made

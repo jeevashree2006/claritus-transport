@@ -245,11 +245,6 @@ export default function SalesOrderCard({ requirement: r }) {
 
         {data.summary.length > 0 && (
           <div className="so-total">
-            <div className="so-total__words">
-              {data.status && <span className={`so-pill so-pill--${data.status.tone}`}>{data.status.label}</span>}
-              <small>Amount in words</small>
-              <strong>{data.words}</strong>
-            </div>
             <dl className="so-sum">
               {data.summary.map((row) => (
                 <div key={row.label} className={`so-sum__row${row.strong ? ' so-sum__row--strong' : ''}`}>
@@ -261,6 +256,13 @@ export default function SalesOrderCard({ requirement: r }) {
                 </div>
               ))}
             </dl>
+            <div className="so-total__words">
+              <div>
+                <small>Amount in words (freight after deductions)</small>
+                <strong>{data.words}</strong>
+              </div>
+              {data.status && <span className={`so-pill so-pill--${data.status.tone}`}>{data.status.label}</span>}
+            </div>
           </div>
         )}
 
