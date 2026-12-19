@@ -3,10 +3,11 @@
  * FRD FR-TR-001 (list, deactivate), FR-CM-008 (search, filters, export).
  */
 import { useEffect, useState } from 'react';
-import { Download, Plus, RefreshCw, Search, Truck } from 'lucide-react';
+import { Download, Landmark, Plus, RefreshCw, Search, Truck } from 'lucide-react';
 import { Alert, Button, EmptyState, Input, Loader, PageHeader, Select, Table } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import { BankStatusBadge, ActiveBadge } from '../components/StatusBadges';
+import ImportBankModal from '../components/ImportBankModal';
 import TransporterFormModal from '../components/TransporterFormModal';
 import { transportersService } from '../services/transportersService';
 import { downloadExcel, fileDate } from '../../../utils/exportExcel';
@@ -62,6 +63,7 @@ export default function TransporterList({ nav }) {
   const [query, setQuery] = useState(''); // debounced search
   const [status, setStatus] = useState('all');
   const [region, setRegion] = useState('');
+  const [importing, setImporting] = useState(false);
   const [destination, setDestination] = useState('');
   const [destinationList, setDestinationList] = useState([]);
   const [result, setResult] = useState(null);
@@ -125,9 +127,14 @@ export default function TransporterList({ nav }) {
         title="Transporters"
         subtitle="Contacts, bank details and trip history in one list"
         actions={
-          <Button icon={Plus} onClick={() => setAdding(true)}>
-            Add transporter
-          </Button>
+          <>
+            <Button variant="secondary" icon={Landmark} onClick={() => setImporting(true)}>
+              Import bank details
+            </Button>
+            <Button icon={Plus} onClick={() => setAdding(true)}>
+              Add transporter
+            </Button>
+          </>
         }
       />
 
@@ -214,6 +221,16 @@ export default function TransporterList({ nav }) {
       )}
 
       {adding && <TransporterFormModal onClose={() => setAdding(false)} onSaved={handleSaved} />}
+      {importing && (
+        <ImportBankModal
+          onClose={() => setImporting(false)}
+          onDone={(message) => {
+            setImporting(false);
+            if (message) setNotice(message);
+            setReloadKey((k) => k + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

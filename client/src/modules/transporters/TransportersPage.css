@@ -282,3 +282,53 @@
   min-width: 260px;
   white-space: normal;
 }
+
+.tr-import {
+  display: grid;
+  gap: 12px;
+}
+.tr-import__steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+.tr-import__text {
+  border: 1px solid var(--border, #d9dde7);
+  border-radius: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  padding: 8px;
+  resize: vertical;
+  width: 100%;
+}
+.tr-import__tablewrap {
+  max-height: 280px;
+  overflow: auto;
+}
+.tr-import__table {
+  border-collapse: collapse;
+  font-size: 13px;
+  width: 100%;
+}
+.tr-import__table th,
+.tr-import__table td {
+  border-bottom: 1px solid var(--border, #e4e7ee);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.tr-import__bad td {
+  background: rgba(220, 53, 69, 0.08);
+}
+.tr-import__errors {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.tr-import .tr-link {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+  vertical-align: middle;
+}

@@ -672,6 +672,72 @@ async function updateTransporterLocked(ref, input, userId, req) {
   return { transporter: await getTransporter(id), bankChangeRequested };
 }
 
+/* ---------------------------------------------------------------- bank import */
+
+/** Bank name from the first four letters of the IFSC, for sheets that only carry the IFSC. */
+const BANK_BY_IFSC = {
+  SBIN: 'State Bank of India', HDFC: 'HDFC Bank', ICIC: 'ICICI Bank', UTIB: 'Axis Bank', KKBK: 'Kotak Mahindra Bank',
+  IDIB: 'Indian Bank', CNRB: 'Canara Bank', BARB: 'Bank of Baroda', PUNB: 'Punjab National Bank', UBIN: 'Union Bank of India',
+  IOBA: 'Indian Overseas Bank', KVBL: 'Karur Vysya Bank', TMBL: 'Tamilnad Mercantile Bank', CIUB: 'City Union Bank',
+  FDRL: 'Federal Bank', YESB: 'Yes Bank', INDB: 'IndusInd Bank', UCBA: 'UCO Bank', SIBL: 'South Indian Bank',
+  BKID: 'Bank of India', MAHB: 'Bank of Maharashtra', CBIN: 'Central Bank of India', IBKL: 'IDBI Bank', RATN: 'RBL Bank',
+  KARB: 'Karnataka Bank', DLXB: 'Dhanlaxmi Bank', ANDB: 'Andhra Bank', CORP: 'Corporation Bank', VIJB: 'Vijaya Bank',
+  SYNB: 'Syndicate Bank', ORBC: 'Oriental Bank of Commerce', ALLA: 'Allahabad Bank', APGB: 'Andhra Pradesh Grameena Vikas Bank',
+  TGBX: 'Telangana Grameena Bank', HSBC: 'HSBC', SCBL: 'Standard Chartered Bank',
+};
+export function bankNameFromIfsc(ifsc) {
+  const p = String(ifsc || '').slice(0, 4);
+  return BANK_BY_IFSC[p] || p;
+}
+
+/**
+ * Submits bank details for many transporters at once (a sheet pasted or uploaded by an admin).
+ * Every row goes through the normal approval: it becomes "pending" and another admin approves it.
+ * rows: [{ code, accountHolder, bankName, accountNumber, ifsc }], already validated by the controller.
+ * Returns one result per row: { code, status: 'submitted' | 'unchanged' | 'error', message }.
+ */
+export async function importBankDetails(rows, userId, req = null) {
+  const results = [];
+  for (const r of rows) {
+    const id = parseRef(r.code);
+    if (!id) {
+      results.push({ code: r.code, status: 'error', message: 'No transporter with this code' });
+      continue;
+    }
+    try {
+      let outcome = 'unchanged';
+      let name = '';
+      await inTransaction(async (conn) => {
+        const row = await lockTransporter(conn, id);
+        name = row.name;
+        const bank = { accountHolder: r.accountHolder, bankName: r.bankName, accountNumber: r.accountNumber, ifsc: r.ifsc };
+        const { live, pending, status } = mapBank(row);
+        if ((status === 'approved' && sameBank(bank, live)) || (status === 'pending' && sameBank(bank, pending))) return;
+        await conn.query(
+          `UPDATE transporters
+              SET bank_status = 'pending', pending_account_holder = ?, pending_bank_name = ?,
+                  pending_account_number = ?, pending_ifsc = ?, bank_requested_by = ?, bank_requested_at = ?,
+                  bank_reviewed_by = NULL, bank_reviewed_at = NULL, bank_review_note = NULL
+            WHERE id = ?`,
+          [bank.accountHolder, bank.bankName, bank.accountNumber, bank.ifsc, userId, new Date(), id]
+        );
+        const pendingBefore = row.bank_status === 'pending'
+          ? auditBank(row.pending_account_holder, row.pending_bank_name, row.pending_account_number, row.pending_ifsc)
+          : null;
+        await auditTransporter(req, conn, id, row.name, 'bank_requested',
+          `Submitted bank details of ${row.name} for approval (import)`,
+          { bankStatus: row.bank_status, liveBank: auditBank(row.account_holder, row.bank_name, row.account_number, row.ifsc), pendingBank: pendingBefore },
+          { bankStatus: 'pending', pendingBank: auditBank(bank.accountHolder, bank.bankName, bank.accountNumber, bank.ifsc) });
+        outcome = 'submitted';
+      });
+      results.push({ code: r.code, name, status: outcome, message: outcome === 'submitted' ? 'Sent for approval' : 'Already the same, nothing changed' });
+    } catch (error) {
+      results.push({ code: r.code, status: 'error', message: error?.statusCode === 404 ? 'No transporter with this code' : 'Could not save this row' });
+    }
+  }
+  return results;
+}
+
 /* ---------------------------------------------------------------- status */
 
 /** Deactivate / reactivate (FR-TR-001). Deactivated transporters keep their history. */

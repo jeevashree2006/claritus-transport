@@ -11,6 +11,7 @@ router.use(authenticate, authorize(ROLES.ADMIN));
 
 router.get('/', asyncHandler(controller.list)); // ?search=&status=active|inactive|all&bank=pending
 router.post('/', asyncHandler(controller.create));
+router.post('/bank-import', asyncHandler(controller.importBank)); // { rows: [{ code, accountHolder, bankName?, accountNumber, ifsc }] }
 router.get('/destinations', asyncHandler(controller.destinationOptions)); // places a transporter can serve
 router.get('/:ref', asyncHandler(controller.get)); // TR0001 or numeric id
 router.put('/:ref', asyncHandler(controller.update));

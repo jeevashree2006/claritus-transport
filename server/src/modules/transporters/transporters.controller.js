@@ -84,6 +84,42 @@ export async function list(req, res) {
   return sendSuccess(res, { message: 'Transporters.', data });
 }
 
+/** Bulk bank details: validates every row, saves the valid ones for approval, reports each row. */
+export async function importBank(req, res) {
+  const input = Array.isArray(req.body?.rows) ? req.body.rows : null;
+  if (!input || !input.length) throw new AppError('Add at least one row.', 400);
+  if (input.length > 300) throw new AppError('Import at most 300 rows at a time.', 400);
+
+  const valid = [];
+  const results = [];
+  const seen = new Set();
+  for (const raw of input) {
+    const code = text(raw?.code).toUpperCase();
+    const accountHolder = text(raw?.accountHolder);
+    const accountNumber = text(raw?.accountNumber).replace(/\s+/g, '');
+    const ifsc = text(raw?.ifsc).toUpperCase().replace(/\s+/g, '');
+    const bankName = text(raw?.bankName) || service.bankNameFromIfsc(ifsc);
+    let message = '';
+    if (!/^TR\d{1,6}$/.test(code)) message = 'Transporter code is missing or wrong (like TR0012)';
+    else if (seen.has(code)) message = 'This code appears twice in the sheet';
+    else if (!accountHolder) message = 'Account holder name is missing';
+    else if (accountHolder.length > 150 || bankName.length > 120) message = 'Name is too long';
+    else if (!ACCOUNT_RE.test(accountNumber)) message = 'Account number must be 9 to 18 digits';
+    else if (!IFSC_RE.test(ifsc)) message = 'IFSC is not valid (like HDFC0001234)';
+    seen.add(code);
+    if (message) results.push({ code, status: 'error', message });
+    else valid.push({ code, accountHolder, bankName, accountNumber, ifsc });
+  }
+  results.push(...(await service.importBankDetails(valid, req.user.id, req)));
+  const order = new Map(input.map((r, i) => [text(r?.code).toUpperCase(), i]));
+  results.sort((a, b) => (order.get(a.code) ?? 0) - (order.get(b.code) ?? 0));
+  const count = (s) => results.filter((r) => r.status === s).length;
+  return sendSuccess(res, {
+    message: `${count('submitted')} sent for approval, ${count('unchanged')} unchanged, ${count('error')} with problems.`,
+    data: { results, submitted: count('submitted'), unchanged: count('unchanged'), failed: count('error') },
+  });
+}
+
 export async function destinationOptions(req, res) {
   const destinations = await service.listDestinationOptions();
   return sendSuccess(res, { message: 'Destinations.', data: { destinations } });

@@ -16,6 +16,12 @@ export const transportersService = {
     return data.data;
   },
 
+  /** Bulk bank details, each row goes for approval. rows: [{ code, accountHolder, bankName, accountNumber, ifsc }] */
+  async importBank(rows) {
+    const { data } = await api.post('/transporters/bank-import', { rows });
+    return data.data;
+  },
+
   /** Places a transporter can serve: [{ id, name }] */
   async destinations() {
     const { data } = await api.get('/transporters/destinations');
