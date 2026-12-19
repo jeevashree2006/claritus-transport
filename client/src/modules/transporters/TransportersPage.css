@@ -277,6 +277,8 @@
   margin-top: 8px;
 }
 .tr-dest-cell {
-  display: inline-block;
-  max-width: 260px;
+  display: block;
+  line-height: 1.4;
+  min-width: 260px;
+  white-space: normal;
 }

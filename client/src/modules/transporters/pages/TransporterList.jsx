@@ -22,13 +22,13 @@ const STATUS_OPTIONS = [
 const COLUMNS = [
   { key: 'code', header: 'Code' },
   { key: 'region', header: 'Region', render: (t) => t.region || '–' },
+  { key: 'name', header: 'Transporter', render: (t) => <span className="tr-cell-strong">{t.name}</span> },
+  { key: 'city', header: 'City', render: (t) => t.city || '–' },
   {
     key: 'destinations',
     header: 'Destinations',
     render: (t) => (t.destinations?.length ? <span className="tr-dest-cell">{t.destinations.join(', ')}</span> : '–'),
   },
-  { key: 'name', header: 'Transporter', render: (t) => <span className="tr-cell-strong">{t.name}</span> },
-  { key: 'city', header: 'City', render: (t) => t.city || '–' },
   { key: 'contactPerson', header: 'Contact' },
   { key: 'mobile', header: 'Mobile', render: (t) => <span className="tr-nowrap">{formatPhone(t.mobile)}</span> },
   { key: 'whatsapp', header: 'WhatsApp', render: (t) => <span className="tr-nowrap">{formatPhone(t.whatsapp)}</span> },
