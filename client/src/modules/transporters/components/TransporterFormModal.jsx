@@ -21,6 +21,7 @@ function initialValues(t) {
     mobile: t?.mobile || '',
     whatsapp: t?.whatsapp || '',
     city: t?.city || '',
+    region: t?.region || '',
     address: t?.address || '',
     regularRoutes: t?.regularRoutes || '',
     accountHolder: bank.accountHolder || '',
@@ -68,6 +69,7 @@ export default function TransporterFormModal({ transporter, onClose, onSaved }) 
       mobile: values.mobile,
       whatsapp: values.whatsapp,
       city: values.city,
+      region: values.region,
       address: values.address,
       regularRoutes: values.regularRoutes,
       bank: bankEdited
@@ -126,7 +128,10 @@ export default function TransporterFormModal({ transporter, onClose, onSaved }) 
           <Input label="WhatsApp number" placeholder="98400 12345" inputMode="tel" {...field('whatsapp')} />
         </div>
         <div className="tr-form__row">
+          <Input label="Region (optional)" placeholder="CBE, BLR, HYD, KDR/MVM" {...field('region')} />
           <Input label="City (optional)" placeholder="Chennai" autoComplete="address-level2" {...field('city')} />
+        </div>
+        <div className="tr-form__row">
           <Input label="Address (optional)" placeholder="Street, area" autoComplete="street-address" {...field('address')} />
         </div>
         <Input

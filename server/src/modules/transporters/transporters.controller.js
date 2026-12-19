@@ -31,6 +31,7 @@ function validateTransporter(body = {}) {
     mobile: digitsOnly(body.mobile),
     whatsapp: digitsOnly(body.whatsapp),
     city: text(body.city) || null,
+    region: text(body.region).toUpperCase() || null,
     address: text(body.address) || null,
     regularRoutes: text(body.regularRoutes) || null,
     bank: null,
@@ -43,6 +44,7 @@ function validateTransporter(body = {}) {
   if (!MOBILE_RE.test(value.mobile)) errors.mobile = 'Enter a 10-digit mobile number';
   if (!MOBILE_RE.test(value.whatsapp)) errors.whatsapp = 'Enter a 10-digit WhatsApp number';
   maxLen(errors, 'city', value.city, 80);
+  maxLen(errors, 'region', value.region, 40);
   maxLen(errors, 'address', value.address, 255);
   maxLen(errors, 'regularRoutes', value.regularRoutes, 500);
 
@@ -74,7 +76,8 @@ export async function list(req, res) {
   const status = ['active', 'inactive', 'all'].includes(req.query.status) ? req.query.status : 'all';
   const bank = req.query.bank === 'pending' ? 'pending' : '';
   const search = text(req.query.search).slice(0, 100);
-  const data = await service.listTransporters({ search, status, bank });
+  const region = text(req.query.region).slice(0, 40);
+  const data = await service.listTransporters({ search, status, bank, region });
   return sendSuccess(res, { message: 'Transporters.', data });
 }
 

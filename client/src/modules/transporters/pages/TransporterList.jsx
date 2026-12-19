@@ -21,6 +21,7 @@ const STATUS_OPTIONS = [
 
 const COLUMNS = [
   { key: 'code', header: 'Code' },
+  { key: 'region', header: 'Region', render: (t) => t.region || '–' },
   { key: 'name', header: 'Transporter', render: (t) => <span className="tr-cell-strong">{t.name}</span> },
   { key: 'city', header: 'City', render: (t) => t.city || '–' },
   { key: 'contactPerson', header: 'Contact' },
@@ -39,6 +40,7 @@ const COLUMNS = [
 
 const EXPORT_COLUMNS = [
   { header: 'Code', value: (t) => t.code },
+  { header: 'Region', value: (t) => t.region },
   { header: 'Transporter', value: (t) => t.name },
   { header: 'City', value: (t) => t.city },
   { header: 'Contact person', value: (t) => t.contactPerson },
@@ -54,6 +56,7 @@ export default function TransporterList({ nav }) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState(''); // debounced search
   const [status, setStatus] = useState('all');
+  const [region, setRegion] = useState('');
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -72,7 +75,7 @@ export default function TransporterList({ nav }) {
     setLoading(true);
     setError('');
     const filters =
-      status === 'bank-pending' ? { search: query, status: 'all', bank: 'pending' } : { search: query, status };
+      status === 'bank-pending' ? { search: query, status: 'all', bank: 'pending', region } : { search: query, status, region };
     transportersService
       .list(filters)
       .then((data) => !cancelled && setResult(data))
@@ -81,11 +84,15 @@ export default function TransporterList({ nav }) {
     return () => {
       cancelled = true;
     };
-  }, [query, status, reloadKey]);
+  }, [query, status, region, reloadKey]);
 
   const items = result?.items || [];
   const counts = result?.counts;
-  const filtered = Boolean(query) || status !== 'all';
+  const filtered = Boolean(query) || status !== 'all' || Boolean(region);
+  const regionOptions = [
+    { value: '', label: 'All regions' },
+    ...(result?.regions || []).map((r) => ({ value: r, label: r })),
+  ];
 
   const handleSaved = (transporter, message) => {
     setAdding(false);
@@ -124,10 +131,17 @@ export default function TransporterList({ nav }) {
           className="tr-toolbar__search"
           icon={Search}
           type="search"
-          placeholder="Search name, city or phone"
+          placeholder="Search name, region, city or phone"
           aria-label="Search transporters"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+        />
+        <Select
+          className="tr-toolbar__status"
+          aria-label="Filter by region"
+          options={regionOptions}
+          value={region}
+          onChange={(e) => setRegion(e.target.value)}
         />
         <Select
           className="tr-toolbar__status"

@@ -6,8 +6,9 @@ import { api } from '../../../services/api';
 
 export const transportersService = {
   /** { items, counts: { all, active, inactive, bankPending } } */
-  async list({ search = '', status = 'all', bank = '' } = {}) {
+  async list({ search = '', status = 'all', bank = '', region = '' } = {}) {
     const params = { status };
+    if (region) params.region = region;
     if (search) params.search = search;
     if (bank) params.bank = bank;
     const { data } = await api.get('/transporters', { params });

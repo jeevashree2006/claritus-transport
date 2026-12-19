@@ -151,6 +151,8 @@ export default function TransporterDetail({ transporterRef, nav }) {
                   )}
                 </dd>
 
+                <dt>Region</dt>
+                <dd>{transporter.region || '–'}</dd>
                 <dt>City</dt>
                 <dd>{transporter.city || '–'}</dd>
                 <dt>Address</dt>

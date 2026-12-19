@@ -28,6 +28,7 @@ function auditContact(row) {
     mobile: row.mobile,
     whatsapp: row.whatsapp,
     city: row.city,
+    region: row.region,
     address: row.address,
     regularRoutes: row.regular_routes,
   };
@@ -118,6 +119,7 @@ function mapListRow(row, money) {
     mobile: row.mobile,
     whatsapp: row.whatsapp,
     city: row.city,
+    region: row.region,
     isActive: Boolean(row.is_active),
     bankStatus: row.bank_status,
     hasBankDetails: Boolean(row.account_number),
@@ -238,21 +240,25 @@ async function inTransaction(work) {
  * @param {{ search?: string, status?: 'active'|'inactive'|'all', bank?: 'pending'|'' }} filters
  * @returns {{ items, counts: { active, inactive, all, bankPending } }}
  */
-export async function listTransporters({ search = '', status = 'all', bank = '' } = {}) {
+export async function listTransporters({ search = '', status = 'all', bank = '', region = '' } = {}) {
   const where = [];
   const params = [];
 
   if (status === 'active') where.push('t.is_active = 1');
   if (status === 'inactive') where.push('t.is_active = 0');
   if (bank === 'pending') where.push("t.bank_status = 'pending'");
+  if (region) {
+    where.push('t.region = ?');
+    params.push(region);
+  }
 
   const term = search.trim();
   if (term) {
     const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const digits = term.replace(/\D/g, '');
     const codeId = /^tr\d+$/i.test(term) ? parseRef(term) : null;
-    const parts = ['t.name LIKE ?', 't.city LIKE ?', 't.contact_person LIKE ?'];
-    params.push(like, like, like);
+    const parts = ['t.name LIKE ?', 't.city LIKE ?', 't.contact_person LIKE ?', 't.region LIKE ?'];
+    params.push(like, like, like, like);
     // "TR0005" is a code, not part of a phone number.
     if (digits.length >= 3 && !codeId) {
       parts.push('t.mobile LIKE ?', 't.whatsapp LIKE ?');
@@ -266,7 +272,7 @@ export async function listTransporters({ search = '', status = 'all', bank = '' 
   }
 
   const [rows] = await pool.query(
-    `SELECT t.id, t.name, t.contact_person, t.mobile, t.whatsapp, t.city, t.is_active,
+    `SELECT t.id, t.name, t.contact_person, t.mobile, t.whatsapp, t.city, t.region, t.is_active,
             t.bank_status, t.account_number
        FROM transporters t
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -283,8 +289,13 @@ export async function listTransporters({ search = '', status = 'all', bank = '' 
        FROM transporters`
   );
 
+  const [regionRows] = await pool.query(
+    "SELECT DISTINCT region FROM transporters WHERE region IS NOT NULL AND region <> '' ORDER BY region"
+  );
+
   return {
     items: rows.map((r) => mapListRow(r, moneyById.get(r.id) || moneySummary(null))),
+    regions: regionRows.map((r) => r.region),
     counts: {
       all: Number(counts.allCount || 0),
       active: Number(counts.active || 0),
@@ -445,6 +456,7 @@ export async function getTransporter(ref) {
     mobile: row.mobile,
     whatsapp: row.whatsapp,
     city: row.city,
+    region: row.region,
     address: row.address,
     regularRoutes: row.regular_routes,
     isActive: Boolean(row.is_active),
@@ -508,16 +520,17 @@ async function createTransporterLocked(input, userId, req) {
   try {
     const [result] = await pool.query(
       `INSERT INTO transporters
-         (name, contact_person, mobile, whatsapp, city, address, regular_routes,
+         (name, contact_person, mobile, whatsapp, city, region, address, regular_routes,
           bank_status, pending_account_holder, pending_bank_name, pending_account_number, pending_ifsc,
           bank_requested_by, bank_requested_at, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.name,
         input.contactPerson,
         input.mobile,
         input.whatsapp,
         input.city,
+        input.region,
         input.address,
         input.regularRoutes,
         input.bank ? 'pending' : 'none',
@@ -533,7 +546,7 @@ async function createTransporterLocked(input, userId, req) {
     await auditTransporter(req, null, result.insertId, input.name, 'created', `Added transporter ${input.name}`, null, {
       ...auditContact({
         name: input.name, contact_person: input.contactPerson, mobile: input.mobile, whatsapp: input.whatsapp,
-        city: input.city, address: input.address, regular_routes: input.regularRoutes,
+        city: input.city, region: input.region, address: input.address, regular_routes: input.regularRoutes,
       }),
       ...(input.bank
         ? { pendingBank: auditBank(input.bank.accountHolder, input.bank.bankName, input.bank.accountNumber, input.bank.ifsc) }
@@ -566,9 +579,9 @@ async function updateTransporterLocked(ref, input, userId, req) {
 
       await conn.query(
         `UPDATE transporters
-            SET name = ?, contact_person = ?, mobile = ?, whatsapp = ?, city = ?, address = ?, regular_routes = ?
+            SET name = ?, contact_person = ?, mobile = ?, whatsapp = ?, city = ?, region = ?, address = ?, regular_routes = ?
           WHERE id = ?`,
-        [input.name, input.contactPerson, input.mobile, input.whatsapp, input.city, input.address, input.regularRoutes, id]
+        [input.name, input.contactPerson, input.mobile, input.whatsapp, input.city, input.region, input.address, input.regularRoutes, id]
       );
 
       if (input.bank) {
@@ -588,7 +601,7 @@ async function updateTransporterLocked(ref, input, userId, req) {
       }
 
       const after = { ...row, name: input.name, contact_person: input.contactPerson, mobile: input.mobile,
-        whatsapp: input.whatsapp, city: input.city, address: input.address, regular_routes: input.regularRoutes };
+        whatsapp: input.whatsapp, city: input.city, region: input.region, address: input.address, regular_routes: input.regularRoutes };
       const contact = diffValues(auditContact(row), auditContact(after));
       if (contact.changed) {
         await auditTransporter(req, conn, id, input.name, 'updated', `Edited transporter ${input.name}`,
