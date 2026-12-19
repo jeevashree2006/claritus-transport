@@ -3,7 +3,8 @@
  *
  *   per-tonne rate = approved rate / booked tonnes
  *   freight        = per-tonne rate x actual tonnes (the admin's tonnage check; extra tonnes raise it)
- *   deductions     = tarpaulin (2% of the freight) + loading charge (by vehicle type) + damage
+ *   tarpaulin      = 0.2 tonne taken off the loaded tonnes; only the remaining tonnes are paid
+ *   deductions     = tarpaulin (0.2 t x per-tonne rate) + loading charge (by vehicle type) + damage
  *   payable        = freight - deductions
  *   advance        = payable - held balance   (paid after booking, once the admin has checked the tonnage)
  *   final          = what is left (the held balance, less any damage found at delivery)
@@ -12,7 +13,7 @@
  * deducted: payable = approved rate - damage, exactly as before.
  */
 
-export const TARPAULIN_PERCENT = 2;
+export const TARPAULIN_TONNES = 0.2;
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -26,7 +27,7 @@ export function chargeRules(vehicleName) {
   const wheels = wheelsOf(vehicleName);
   const big = wheels !== null && wheels > 12;
   return {
-    tarpaulinPercent: TARPAULIN_PERCENT,
+    tarpaulinTonnes: TARPAULIN_TONNES,
     loadingCharge: big ? 1300 : 500,
     heldBalance: wheels !== null && wheels >= 12 ? 5000 : 3000,
   };
@@ -55,7 +56,8 @@ export function computeSettlement({ approvedRate, plannedTonnes, charges, damage
       extraTonnes: 0,
       extraAmount: 0,
       perTonne: null,
-      tarpaulinPercent: 0,
+      tarpaulinTonnes: 0,
+      payableTonnes: null,
       tarpaulinAmount: 0,
       loadingCharge: 0,
       damage: damageAmount,
@@ -74,7 +76,8 @@ export function computeSettlement({ approvedRate, plannedTonnes, charges, damage
   const actual = Number(charges.actualTonnes);
   const perTonne = planned > 0 ? rate / planned : 0;
   const grossRate = round2(perTonne * actual);
-  const tarpaulinAmount = round2((grossRate * Number(charges.tarpaulinPercent || 0)) / 100);
+  const tarpaulinTonnes = Math.min(Number(charges.tarpaulinTonnes || 0), actual);
+  const tarpaulinAmount = round2(perTonne * tarpaulinTonnes);
   const loadingCharge = Number(charges.loadingCharge || 0);
   const deduction = round2(tarpaulinAmount + loadingCharge + damageAmount);
   const payable = Math.max(round2(grossRate - deduction), 0);
@@ -89,7 +92,8 @@ export function computeSettlement({ approvedRate, plannedTonnes, charges, damage
     extraTonnes: round2(actual - planned),
     extraAmount: round2(grossRate - rate),
     perTonne: round2(perTonne),
-    tarpaulinPercent: Number(charges.tarpaulinPercent || 0),
+    tarpaulinTonnes,
+    payableTonnes: round2(actual - tarpaulinTonnes),
     tarpaulinAmount,
     loadingCharge,
     damage: damageAmount,
@@ -128,7 +132,7 @@ export async function loadSettlement(db, requirementId) {
         ? {
             plannedTonnes: c.planned_tonnes,
             actualTonnes: c.actual_tonnes,
-            tarpaulinPercent: c.tarpaulin_percent,
+            tarpaulinTonnes: c.tarpaulin_tonnes,
             loadingCharge: c.loading_charge,
             heldBalance: c.held_balance,
           }

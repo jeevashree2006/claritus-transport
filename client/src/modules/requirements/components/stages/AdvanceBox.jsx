@@ -1,7 +1,7 @@
 /**
  * Side box on Trip follow-up: the admin's tonnage check, the deductions and the advance.
  *   freight = per-tonne rate x actual tonnes (extra tonnes raise it)
- *   minus tarpaulin (2% of the freight), minus loading charge (by vehicle type) = net payable
+ *   tarpaulin (0.2 t) is taken off the loaded tonnes, only the remaining tonnes are paid; minus loading charge (by vehicle type) = net payable
  *   advance = net payable - held balance (the held balance is paid with the final payment)
  * The server does the real calculation; the figures here are a preview while typing.
  */
@@ -34,9 +34,10 @@ export default function AdvanceBox({ requirement, onSaved }) {
   const valid = Number.isFinite(actual) && actual > 0;
   const rules = s.rules;
   const perTonne = s.approvedRate / planned;
-  const gross = valid ? round2(perTonne * actual) : 0;
-  const tarpaulin = round2((gross * rules.tarpaulinPercent) / 100);
-  const net = Math.max(round2(gross - tarpaulin - rules.loadingCharge), 0);
+  const tarpaulinT = valid ? Math.min(rules.tarpaulinTonnes, actual) : 0;
+  const payT = round2((valid ? actual : 0) - tarpaulinT);
+  const payAmount = round2(perTonne * payT);
+  const net = Math.max(round2(payAmount - rules.loadingCharge), 0);
   const held = Math.min(rules.heldBalance, net);
   const advanceDue = round2(net - held);
   const extra = valid ? round2(actual - planned) : 0;
@@ -77,8 +78,8 @@ export default function AdvanceBox({ requirement, onSaved }) {
       />
 
       <dl className="settlement advance-box__rows">
-        <dt>Freight for {valid ? actual : '–'} t</dt>
-        <dd>{formatMoney(gross)}</dd>
+        <dt>Loaded</dt>
+        <dd>{valid ? actual : '–'} t</dd>
         {extra !== 0 && (
           <>
             <dt className="advance-box__note">{extra > 0 ? 'Extra tonnes' : 'Short tonnes'}</dt>
@@ -88,8 +89,12 @@ export default function AdvanceBox({ requirement, onSaved }) {
             </dd>
           </>
         )}
-        <dt>Tarpaulin ({rules.tarpaulinPercent}%)</dt>
-        <dd>− {formatMoney(tarpaulin)}</dd>
+        <dt>Tarpaulin</dt>
+        <dd>− {tarpaulinT} t</dd>
+        <dt>Tonnes to pay</dt>
+        <dd>{payT} t</dd>
+        <dt>Amount for {payT} t</dt>
+        <dd>{formatMoney(payAmount)}</dd>
         <dt>Loading charge</dt>
         <dd>− {formatMoney(rules.loadingCharge)}</dd>
         <dt className="settlement__total">Net payable</dt>
