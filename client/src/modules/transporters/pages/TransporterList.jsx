@@ -24,7 +24,6 @@ const COLUMNS = [
   { key: 'code', header: 'Code' },
   { key: 'region', header: 'Region', render: (t) => t.region || '–' },
   { key: 'name', header: 'Transporter', render: (t) => <span className="tr-cell-strong">{t.name}</span> },
-  { key: 'city', header: 'City', render: (t) => t.city || '–' },
   {
     key: 'destinations',
     header: 'Destinations',
@@ -154,7 +153,7 @@ export default function TransporterList({ nav }) {
           className="tr-toolbar__search"
           icon={Search}
           type="search"
-          placeholder="Search name, region, city or phone"
+          placeholder="Search name, region or phone"
           aria-label="Search transporters"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
