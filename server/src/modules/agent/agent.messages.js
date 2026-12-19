@@ -169,7 +169,7 @@ const M = {
         te: `నమస్కారం ${name} 🙏\nకొత్త లోడ్ ఉంది 🚛\n\n📍 ${route(r, 'te')} (${km(r, 'te')})\n📦 ${r.material} · ${qty(r, 'te')}\n🚚 ${r.vehicleName}\n📅 ${day(r.loading_date, 'te')}\n🔖 ${r.requirement_no}\n\nవాహనం దొరుకుతుందా?`,
       }),
     params: (lang, r) => [r.requirement_no, route(r, lang), km(r, lang), r.material, qty(r, lang), r.vehicleName, day(r.loading_date, lang)],
-    interactive: (lang) => buttons(lang, 'avail_yes', 'avail_no', 'call_me'),
+    interactive: (lang) => buttons(lang, 'avail_yes', 'avail_no'),
   },
 
   reminder: {
@@ -181,7 +181,7 @@ const M = {
         te: `${route(r, 'te')} లోడ్ (${day(r.loading_date, 'te')}) కోసం మీ సమాధానం ఇంకా రాలేదు 🙂\nవాహనం ఉందా?`,
       }),
     params: (lang, r) => [r.requirement_no, route(r, lang), day(r.loading_date, lang)],
-    interactive: (lang) => buttons(lang, 'avail_yes', 'skip_load', 'call_me'),
+    interactive: (lang) => buttons(lang, 'avail_yes', 'skip_load'),
   },
 
   /**
@@ -274,7 +274,6 @@ const M = {
         te: `${again ? 'గుర్తుచేస్తున్నాం 🙂\n' : 'శుభవార్త 🎉 '}మీ ${money(rate)} రేటు ఓకే అయింది!\n${route(r, 'te')}, ${day(r.loading_date, 'te')}\n🔖 ${r.requirement_no}\n\nవాహనం నంబర్ పంపండి\n(ఉదా: TN 70 AB 4521)`,
       }),
     params: (lang, r, rate) => [r.requirement_no, route(r, lang), money(rate), day(r.loading_date, lang)],
-    interactive: (lang) => buttons(lang, 'call_me'),
   },
 
   askVehicle: {
@@ -424,7 +423,7 @@ const M = {
       route(r, lang),
       String(note || '').replace(/\s+/g, ' ').trim().slice(0, 300) || pick(lang, { ta: 'தெளிவா தெரியல', en: 'it was not clear', te: 'స్పష్టంగా లేదు' }),
     ],
-    interactive: (lang) => buttons(lang, 'pod_again', 'call_me'),
+    interactive: (lang) => buttons(lang, 'pod_again'),
   },
   podVerified: {
     body: (lang) =>

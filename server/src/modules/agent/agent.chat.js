@@ -328,7 +328,7 @@ async function nudge(base, step, { silent = false } = {}, body = '') {
   const [[last]] = await pool.query("SELECT kind FROM agent_messages WHERE contact_id = ? AND direction = 'out' ORDER BY id DESC LIMIT 1", [c.id]);
   if (last?.kind === 'nudge') return;
   if (step === 'rate' || step === 'rate_typing') return send(pool, { ...base, key: 'rateType', kind: 'nudge', args: [r] });
-  if (step === 'enquiry' || !step) return send(pool, { ...base, key: 'nudge', kind: 'nudge', args: [['avail_yes', 'avail_no', 'call_me']] });
+  if (step === 'enquiry' || !step) return send(pool, { ...base, key: 'nudge', kind: 'nudge', args: [['avail_yes', 'avail_no']] });
 }
 
 /* ------------------------------------------------------------------ 1. enquiry (quote conversation) */
@@ -571,8 +571,12 @@ export async function openTripConversation(db, { contactId, r, transporterId, ra
   await db.query("UPDATE agent_contacts SET step = 'vehicle' WHERE id = ?", [contactId]);
 }
 
-/** "We went with another truck this time" to everyone else who answered with a rate. */
+/**
+ * Used to send "we went with another truck this time" to everyone else who answered with a rate.
+ * Switched off on purpose: the other transporters are not told. Set NOTIFY_NOT_PICKED=true to bring it back.
+ */
 export async function tellNotPicked(db, r, approvedTransporterId) {
+  if (process.env.NOTIFY_NOT_PICKED !== 'true') return;
   const [others] = await db.query(
     `SELECT id, transporter_id FROM agent_contacts
       WHERE requirement_id = ? AND purpose = 'quote' AND transporter_id <> ? AND quote_amount IS NOT NULL AND status <> 'declined'`,

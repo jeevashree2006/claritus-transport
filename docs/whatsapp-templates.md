@@ -12,6 +12,8 @@ templates are optional: until one is approved, Telugu transporters get the chat 
 
 Rules that keep the agent and the templates in step:
 
+- There is **no "Call me" button** any more. Enquiry, reminder and POD-rejected templates have only the buttons listed below, and the trip-details template has none. A template that was approved earlier with a Call me button keeps showing it until you create it again without it.
+
 - The template **name** must match the setting in `server/.env` (defaults shown below).
 - The **body variables** `{{1}}`, `{{2}}`, ... must be in the order listed. The agent fills them in the
   transporter's language.
@@ -62,7 +64,7 @@ Tamil (ta)
 
 வண்டி கிடைக்குமா?
 ```
-Quick replies: `✅ வண்டி இருக்கு` · `❌ வண்டி இல்ல` · `📞 கால் பண்ணுங்க`
+Quick replies: `✅ வண்டி இருக்கு` · `❌ வண்டி இல்ல`
 
 English (en)
 ```
@@ -77,7 +79,7 @@ New load ready 🚛
 
 Is a truck available?
 ```
-Quick replies: `✅ Truck available` · `❌ No truck` · `📞 Call me`
+Quick replies: `✅ Truck available` · `❌ No truck`
 
 Telugu (te)
 ```
@@ -92,7 +94,7 @@ Telugu (te)
 
 వాహనం దొరుకుతుందా?
 ```
-Quick replies: `✅ వాహనం ఉంది` · `❌ వాహనం లేదు` · `📞 కాల్ చేయండి`
+Quick replies: `✅ వాహనం ఉంది` · `❌ వాహనం లేదు`
 
 ## 3. `transport_enquiry_reminder` (setting `WHATSAPP_TEMPLATE_REMINDER`)
 
@@ -104,7 +106,7 @@ Tamil (ta)
 வண்டி இருக்கா?
 🔖 {{1}}
 ```
-Quick replies: `✅ வண்டி இருக்கு` · `🙅 இந்த லோடு வேணாம்` · `📞 கால் பண்ணுங்க`
+Quick replies: `✅ வண்டி இருக்கு` · `🙅 இந்த லோடு வேணாம்`
 
 English (en)
 ```
@@ -112,7 +114,7 @@ We're still waiting for your answer for {{2}} ({{3}}) 🙂
 Do you have a truck?
 🔖 {{1}}
 ```
-Quick replies: `✅ Truck available` · `🙅 Skip this load` · `📞 Call me`
+Quick replies: `✅ Truck available` · `🙅 Skip this load`
 
 Telugu (te)
 ```
@@ -120,7 +122,7 @@ Telugu (te)
 వాహనం ఉందా?
 🔖 {{1}}
 ```
-Quick replies: `✅ వాహనం ఉంది` · `🙅 ఈ లోడ్ వద్దు` · `📞 కాల్ చేయండి`
+Quick replies: `✅ వాహనం ఉంది` · `🙅 ఈ లోడ్ వద్దు`
 
 ## 4. `transport_trip_details` (setting `WHATSAPP_TEMPLATE_TRIP_DETAILS`)
 
@@ -135,7 +137,6 @@ Tamil (ta)
 வண்டி நம்பர் அனுப்புங்க
 (உதா: TN 70 AB 4521)
 ```
-Quick reply: `📞 கால் பண்ணுங்க`
 
 English (en)
 ```
@@ -146,7 +147,6 @@ Good news 🎉 Your rate of {{3}} is confirmed!
 Please send the truck number
 (e.g. TN 70 AB 4521)
 ```
-Quick reply: `📞 Call me`
 
 Telugu (te)
 ```
@@ -157,7 +157,6 @@ Telugu (te)
 వాహనం నంబర్ పంపండి
 (ఉదా: TN 70 AB 4521)
 ```
-Quick replies: `📞 కాల్ చేయండి`
 
 ## 5. `transport_pod_request` (setting `WHATSAPP_TEMPLATE_POD_REQUEST`)
 
@@ -202,7 +201,7 @@ Tamil (ta)
 {{2}} · {{1}}
 சீல், கையெழுத்து தெளிவா தெரியற மாதிரி மறுபடி அனுப்புங்க 📸
 ```
-Quick replies: `📸 மறுபடி அனுப்பறேன்` · `📞 கால் பண்ணுங்க`
+Quick replies: `📸 மறுபடி அனுப்பறேன்`
 
 English (en)
 ```
@@ -211,7 +210,7 @@ Reason: {{3}}
 {{2}} · {{1}}
 Please send it again with the stamp and signature clearly visible 📸
 ```
-Quick replies: `📸 Send again` · `📞 Call me`
+Quick replies: `📸 Send again`
 
 Telugu (te)
 ```
@@ -220,7 +219,7 @@ Telugu (te)
 {{2}} · {{1}}
 సరైన POD మళ్లీ పంపండి (స్టాంప్, సంతకం స్పష్టంగా కనిపించాలి) 📸
 ```
-Quick replies: `📸 మళ్లీ పంపుతా` · `📞 కాల్ చేయండి`
+Quick replies: `📸 మళ్లీ పంపుతా`
 
 ---
 
