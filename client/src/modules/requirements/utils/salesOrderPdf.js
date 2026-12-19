@@ -37,7 +37,24 @@ function logoOnNavy() {
   });
 }
 
-export async function downloadSalesOrderPdf(data) {
+/**
+ * The PDF font (Helvetica) has no rupee sign or minus sign. A string with such a character would be
+ * written in another encoding and come out with gaps and missing letters, so they are swapped first.
+ */
+function plain(value) {
+  if (typeof value === 'string')
+    return value
+      .replace(/₹\s?/g, 'Rs. ')
+      .replace(/[−–—]/g, '-')
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"');
+  if (Array.isArray(value)) return value.map(plain);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plain(v)]));
+  return value;
+}
+
+export async function downloadSalesOrderPdf(rawData) {
+  const data = plain(rawData);
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
   const M = 16; // page margin
@@ -57,22 +74,18 @@ export async function downloadSalesOrderPdf(data) {
   const logo = await logoOnNavy();
   if (logo) {
     const h = 12;
-    doc.addImage(logo.url, 'JPEG', M + 6, y + (headH - h) / 2, h * logo.ratio, h);
+    try {
+      doc.addImage(logo.url, 'JPEG', M + 6, y + (headH - h) / 2, h * logo.ratio, h);
+    } catch {
+      font(16, 'bold', [255, 255, 255]);
+      doc.text('CLARITAS', M + 6, y + 13.5);
+    }
   } else {
     font(16, 'bold', [255, 255, 255]);
     doc.text('CLARITAS', M + 6, y + 13.5);
   }
-  // DRAFT pill (right), then the title to its left
-  font(7, 'bold', [180, 185, 203]);
-  const pill = 'DRAFT';
-  const pillW = doc.getTextWidth(pill) + 6;
-  const pillX = M + inner - 6 - pillW;
-  doc.setDrawColor(120, 126, 150);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(pillX, y + headH / 2 - 3, pillW, 6, 3, 3, 'S');
-  doc.text(pill, pillX + 3, y + headH / 2 + 1.1);
   font(17, 'bold', [255, 255, 255]);
-  doc.text('Sales Order', pillX - 4, y + headH / 2 + 2.2, { align: 'right' });
+  doc.text('Sales Order', M + inner - 6, y + headH / 2 + 2.2, { align: 'right' });
   y += headH;
 
   // ---- Summary row: three cells
@@ -119,33 +132,107 @@ export async function downloadSalesOrderPdf(data) {
   });
   y += boxH;
 
-  // ---- Items table
-  const tableX = M;
+  // ---- Items table: freight and each deduction, with its reason
+  const money = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const signed = (n) => (n < 0 ? `- ${money(-n)}` : money(n));
+  const PAGE_H = doc.internal.pageSize.getHeight();
+  const ensure = (h) => {
+    if (y + h > PAGE_H - M) {
+      doc.addPage();
+      y = M;
+    }
+  };
+  const hasAmounts = data.items.some((it) => it.amount !== undefined);
+  const amountX = M + inner - 5;
+  const qtyX = hasAmounts ? M + inner - 48 : M + inner - 5;
+
   const thH = 8;
+  ensure(thH + 12);
   doc.setFillColor(...SOFT);
-  doc.rect(tableX, y, inner, thH, 'F');
+  doc.rect(M, y, inner, thH, 'F');
   doc.setDrawColor(...BORDER);
-  doc.rect(tableX, y, inner, thH, 'S');
+  doc.rect(M, y, inner, thH, 'S');
   font(7.5, 'bold', MUTED);
-  doc.text('#', tableX + 5, y + 5.3);
-  doc.text('ITEM & DESCRIPTION', tableX + 15, y + 5.3);
-  doc.text('QUANTITY', tableX + inner - 5, y + 5.3, { align: 'right' });
+  doc.text('#', M + 5, y + 5.3);
+  doc.text('ITEM & DESCRIPTION', M + 15, y + 5.3);
+  doc.text('QUANTITY', qtyX, y + 5.3, { align: 'right' });
+  if (hasAmounts) doc.text('AMOUNT', amountX, y + 5.3, { align: 'right' });
   y += thH;
+  const descW = qtyX - (M + 15) - 24;
   data.items.forEach((item, i) => {
-    const h = 10;
-    doc.rect(tableX, y, inner, h, 'S');
+    const name = doc.splitTextToSize(String(item.description), descW);
+    font(8, 'normal', MUTED);
+    const note = item.note ? doc.splitTextToSize(item.note, descW) : [];
+    const h = 5 + name.length * 4.6 + note.length * 4 + 3;
+    ensure(h);
+    doc.setDrawColor(...BORDER);
+    doc.rect(M, y, inner, h, 'S');
     font(10, 'normal');
-    doc.text(String(i + 1), tableX + 5, y + 6.5);
-    doc.text(doc.splitTextToSize(item.description, inner - 70)[0], tableX + 15, y + 6.5);
-    doc.text(item.quantity, tableX + inner - 5, y + 6.5, { align: 'right' });
+    doc.text(String(i + 1), M + 5, y + 6.5);
+    font(10, 'bold');
+    doc.text(name, M + 15, y + 6.5);
+    if (note.length) {
+      font(8, 'normal', MUTED);
+      doc.text(note, M + 15, y + 6.5 + name.length * 4.6);
+    }
+    font(10, 'normal');
+    if (item.quantity) doc.text(String(item.quantity), qtyX, y + 6.5, { align: 'right' });
+    if (hasAmounts && item.amount !== undefined) {
+      font(10, 'bold', item.amount < 0 ? [192, 57, 43] : TEXT);
+      doc.text(signed(item.amount), amountX, y + 6.5, { align: 'right' });
+    }
     y += h;
   });
 
+  // ---- Payment summary: freight, advance, final amount, balance
+  if (data.summary?.length) {
+    y += 6;
+    const sumW = 100;
+    const sx = M + inner - sumW;
+    data.summary.forEach((row) => {
+      const h = row.note ? 11 : 8;
+      ensure(h);
+      doc.setDrawColor(...BORDER);
+      doc.line(sx, y + h, sx + sumW, y + h);
+      font(row.strong ? 10.5 : 9.5, row.strong ? 'bold' : 'normal', row.strong ? TEXT : MUTED);
+      doc.text(row.label, sx, y + 5.5);
+      font(row.strong ? 11 : 9.5, 'bold');
+      doc.text(money(row.amount), sx + sumW, y + 5.5, { align: 'right' });
+      if (row.note) {
+        font(7.5, 'normal', MUTED);
+        doc.text(row.note, sx, y + 9.3);
+      }
+      y += h;
+    });
+  }
+
+  // ---- Payments made
+  if (data.payments?.length) {
+    y += 8;
+    ensure(10 + data.payments.length * 8);
+    font(7.5, 'bold', MUTED);
+    doc.text('PAYMENTS MADE', M, y);
+    y += 3;
+    data.payments.forEach((p) => {
+      ensure(8);
+      doc.setDrawColor(...BORDER);
+      doc.rect(M, y, inner, 8, 'S');
+      font(9.5, 'bold');
+      doc.text(p.label, M + 5, y + 5.4);
+      font(9, 'normal', MUTED);
+      doc.text(`${p.date}   UTR ${p.utr}`, M + 50, y + 5.4);
+      font(9.5, 'bold');
+      doc.text(money(p.amount), M + inner - 5, y + 5.4, { align: 'right' });
+      y += 8;
+    });
+  }
+
   // ---- Footer note
   y += 6;
-  doc.setFillColor(...BG);
   const note = doc.splitTextToSize(data.footer, inner - 10);
   const noteH = note.length * 4 + 6;
+  ensure(noteH);
+  doc.setFillColor(...BG);
   doc.rect(M, y, inner, noteH, 'F');
   font(8, 'normal', MUTED);
   doc.text(note, M + 5, y + 5.5);
