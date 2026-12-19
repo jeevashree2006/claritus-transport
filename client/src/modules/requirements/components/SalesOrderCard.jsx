@@ -8,7 +8,6 @@ import { useState } from 'react';
 import { Download, FileText, Printer } from 'lucide-react';
 import { Alert, Badge, Button, Card, Logo } from '../../../components/ui-kit';
 import { formatDate, formatMoney, formatNumber } from '../utils/format';
-import { amountInWords } from '../utils/amountWords';
 import './SalesOrderCard.css';
 
 /** Booking time -> "12-12-2026" (local date, as on the Zoho sales order). */
@@ -20,73 +19,30 @@ function orderDate(value) {
 }
 
 const tonnes = (n) => `${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 })} t`;
-const dayOf = (v) => (v ? formatDate(String(v).slice(0, 10)) : '');
 
-/**
- * What is being paid for: the freight, each deduction with its reason, then the advance and the final amount.
- * Numbers only (negative = deducted), so the card and the PDF can format them their own way.
- */
+/** The same calculation as the Payment step: rate, tonnage, deductions, payable, advance, final. Negative = deducted. */
 function paymentLines(r) {
   const s = r.settlement;
-  if (!s) return { items: [{ description: r.material, quantity: `${formatNumber(Math.round(r.quantityTonnes * 1000))} kg` }], summary: [], payments: [], status: null, words: '' };
+  const items = [{ description: r.material, quantity: `${formatNumber(Math.round(r.quantityTonnes * 1000))} kg` }];
+  if (!s) return { items, calc: [] };
 
-  const items = [];
+  const calc = [{ label: 'Approved rate', amount: s.approvedRate }];
   if (s.checked) {
-    const extra = s.extraTonnes;
-    items.push({
-      description: r.material,
-      note: `Loaded ${tonnes(s.actualTonnes)} at ${formatMoney(s.perTonne)} per tonne${extra ? ` (booked ${tonnes(s.plannedTonnes)}, ${extra > 0 ? '+' : ''}${tonnes(extra)})` : ''}`,
-      quantity: `${formatNumber(Math.round(s.actualTonnes * 1000))} kg`,
-      amount: s.grossRate,
-    });
-    if (s.tarpaulinAmount > 0)
-      items.push({ description: 'Less: Tarpaulin', note: `${tonnes(s.tarpaulinTonnes)} taken off, freight paid on ${tonnes(s.payableTonnes)}`, quantity: tonnes(s.tarpaulinTonnes), amount: -s.tarpaulinAmount });
-    if (s.loadingCharge > 0)
-      items.push({ description: 'Less: Loading charge', note: r.vehicleType?.name ? `For a ${r.vehicleType.name} vehicle` : 'By vehicle type', amount: -s.loadingCharge });
-  } else {
-    items.push({
-      description: r.material,
-      note: `Approved freight for ${tonnes(r.quantityTonnes)}`,
-      quantity: `${formatNumber(Math.round(r.quantityTonnes * 1000))} kg`,
-      amount: s.approvedRate,
-    });
+    calc.push({ label: `Tonnage checked: ${tonnes(s.actualTonnes)} (booked ${tonnes(s.plannedTonnes)})`, amount: s.extraAmount, plus: true });
+    calc.push({ label: `Tarpaulin (${tonnes(s.tarpaulinTonnes)}, pay on ${tonnes(s.payableTonnes)})`, amount: -s.tarpaulinAmount });
+    calc.push({ label: 'Loading charge', amount: -s.loadingCharge });
   }
-  if (s.damage > 0) items.push({ description: 'Less: Damage', note: 'Damage found at delivery', amount: -s.damage });
-
-  const advance = r.payments.find((p) => p.type === 'advance');
-  const final = r.payments.find((p) => p.type !== 'advance');
-  const summary = [{ label: 'Freight after deductions', amount: s.payable, strong: true }];
-  if (s.checked) {
-    const advanceAmount = advance ? advance.amount : s.advanceAmount;
-    const finalAmount = Math.max(Math.round((s.payable - advanceAmount) * 100) / 100, 0);
-    summary.push({
-      label: 'Advance',
-      note: advance ? `Paid ${dayOf(advance.paidAt)} · UTR ${advance.utr}` : 'To be paid after booking',
-      amount: advanceAmount,
-    });
-    summary.push({
-      label: 'Final amount',
-      note: final ? `Paid ${dayOf(final.paidAt)} · UTR ${final.utr}` : r.delivery ? 'Due now, delivery is confirmed' : s.heldBalance > 0 ? 'Held back until delivery is confirmed' : 'Paid after delivery',
-      amount: finalAmount,
-    });
+  calc.push({ label: 'Damage deduction', amount: -s.damage });
+  calc.push({ label: `Payable to ${r.booking.transporterName}`, amount: s.payable, strong: true });
+  if (s.advancePaid > 0) {
+    calc.push({ label: 'Advance paid', amount: -s.advancePaid });
+    calc.push({ label: 'Final payment', amount: s.balance, strong: true });
   }
-  summary.push({ label: 'Paid so far', amount: s.paid });
-  summary.push({ label: 'Balance to pay', amount: s.balance, strong: true });
-
-  const status = s.paid > 0 && s.balance <= 0 ? { label: 'Paid in full', tone: 'paid' } : s.paid > 0 ? { label: 'Part paid', tone: 'part' } : { label: 'Payment pending', tone: 'pending' };
-  const words = amountInWords(s.payable);
-
-  const payments = r.payments.map((p) => ({
-    label: p.type === 'advance' ? 'Advance' : 'Final payment',
-    date: dayOf(p.paidAt),
-    utr: p.utr,
-    amount: p.amount,
-  }));
-  return { items, summary, payments, status, words };
+  return { items, calc };
 }
 
-/** "− ₹1,125" for a deduction, "₹45,000" otherwise. */
-const signed = (n) => (n < 0 ? `− ${formatMoney(-n)}` : formatMoney(n));
+/** "− ₹1,125" for a deduction, "₹45,000" otherwise ("+ ₹5,625" for the extra tonnage line). */
+const signed = (n, plus) => (n < 0 ? `− ${formatMoney(-n)}` : `${plus && n > 0 ? '+ ' : ''}${formatMoney(n)}`);
 
 /** Everything the card and the PDF show, in one place so both always match. */
 function salesOrderData(r) {
@@ -119,11 +75,7 @@ function salesOrderData(r) {
       },
     ],
     items: pay.items,
-    summary: pay.summary,
-    payments: pay.payments,
-    status: pay.status,
-    words: pay.words,
-    company: 'Claritas Recyclers Private Limited',
+    calc: pay.calc,
     footer: `Generated by Claritas Transport for ${r.requirementNo}. Customer, rate and taxes are added in Zoho Books. This is a computer-generated document.`,
     fileName: `Sales-Order-${r.requirementNo}.pdf`,
   };
@@ -151,7 +103,6 @@ export default function SalesOrderCard({ requirement: r }) {
   if (!r.booking) return null;
 
   const data = salesOrderData(r);
-  const hasAmounts = data.items.some((i) => i.amount !== undefined);
 
   const download = async () => {
     setDownloading(true);
@@ -225,7 +176,6 @@ export default function SalesOrderCard({ requirement: r }) {
               <th className="so-items__no">#</th>
               <th>Item &amp; description</th>
               <th className="so-items__qty">Quantity</th>
-              {hasAmounts && <th className="so-items__qty">Amount</th>}
             </tr>
           </thead>
           <tbody>
@@ -234,63 +184,26 @@ export default function SalesOrderCard({ requirement: r }) {
                 <td className="so-items__no">{i + 1}</td>
                 <td>
                   <strong className="so-items__name">{item.description}</strong>
-                  {item.note && <span className="so-items__note">{item.note}</span>}
                 </td>
                 <td className="so-items__qty">{item.quantity || ''}</td>
-                {hasAmounts && <td className={`so-items__qty${item.amount < 0 ? ' so-items__minus' : ''}`}>{signed(item.amount)}</td>}
               </tr>
             ))}
           </tbody>
         </table>
 
-        {data.summary.length > 0 && (
-          <div className="so-total">
-            <dl className="so-sum">
-              {data.summary.map((row) => (
-                <div key={row.label} className={`so-sum__row${row.strong ? ' so-sum__row--strong' : ''}`}>
-                  <dt>
-                    {row.label}
-                    {row.note && <span>{row.note}</span>}
-                  </dt>
-                  <dd>{formatMoney(row.amount)}</dd>
+        {data.calc.length > 0 && (
+          <section className="so-calc">
+            <h4 className="so-section__title">Payment calculation</h4>
+            <dl>
+              {data.calc.map((row) => (
+                <div key={row.label} className={`so-calc__row${row.strong ? ' so-calc__row--strong' : ''}`}>
+                  <dt>{row.label}</dt>
+                  <dd>{signed(row.amount, row.plus)}</dd>
                 </div>
               ))}
             </dl>
-            <div className="so-total__words">
-              <div>
-                <small>Amount in words (freight after deductions)</small>
-                <strong>{data.words}</strong>
-              </div>
-              {data.status && <span className={`so-pill so-pill--${data.status.tone}`}>{data.status.label}</span>}
-            </div>
-          </div>
+          </section>
         )}
-
-        {data.payments.length > 0 && (
-          <div className="so-paid">
-            <h4 className="so-section__title">Payments made</h4>
-            {data.payments.map((p, i) => (
-              <div key={i} className="so-paid__row">
-                <strong>{p.label}</strong>
-                <span>
-                  {p.date} · UTR {p.utr}
-                </span>
-                <b>{formatMoney(p.amount)}</b>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="so-sign">
-          <div>
-            <span>Prepared by</span>
-            <strong>Claritas Transport</strong>
-          </div>
-          <div>
-            <span>Authorised signatory</span>
-            <strong>{data.company}</strong>
-          </div>
-        </div>
 
         <footer className="so-doc__foot">{data.footer}</footer>
       </article>

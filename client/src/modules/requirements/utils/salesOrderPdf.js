@@ -136,7 +136,6 @@ export async function downloadSalesOrderPdf(rawData) {
 
   // ---- Items table: freight and each deduction, with its reason
   const money = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const signed = (n) => (n < 0 ? `- ${money(-n)}` : money(n));
   const PAGE_H = doc.internal.pageSize.getHeight();
   const ensure = (h) => {
     if (y + h > PAGE_H - M) {
@@ -144,9 +143,7 @@ export async function downloadSalesOrderPdf(rawData) {
       y = M;
     }
   };
-  const hasAmounts = data.items.some((it) => it.amount !== undefined);
-  const amountX = M + inner - 5;
-  const qtyX = hasAmounts ? M + inner - 48 : M + inner - 5;
+  const qtyX = M + inner - 5;
 
   const thH = 8;
   ensure(thH + 12);
@@ -158,118 +155,44 @@ export async function downloadSalesOrderPdf(rawData) {
   doc.text('#', M + 5, y + 5.3);
   doc.text('ITEM & DESCRIPTION', M + 15, y + 5.3);
   doc.text('QUANTITY', qtyX, y + 5.3, { align: 'right' });
-  if (hasAmounts) doc.text('AMOUNT', amountX, y + 5.3, { align: 'right' });
   y += thH;
-  const descW = qtyX - (M + 15) - 24;
   data.items.forEach((item, i) => {
-    const name = doc.splitTextToSize(String(item.description), descW);
-    font(8, 'normal', MUTED);
-    const note = item.note ? doc.splitTextToSize(item.note, descW) : [];
-    const h = 5 + name.length * 4.6 + note.length * 4 + 3;
+    const h = 11;
     ensure(h);
     doc.setDrawColor(...BORDER);
     doc.rect(M, y, inner, h, 'S');
     font(10, 'normal');
-    doc.text(String(i + 1), M + 5, y + 6.5);
+    doc.text(String(i + 1), M + 5, y + 7);
     font(10, 'bold');
-    doc.text(name, M + 15, y + 6.5);
-    if (note.length) {
-      font(8, 'normal', MUTED);
-      doc.text(note, M + 15, y + 6.5 + name.length * 4.6);
-    }
+    doc.text(String(item.description), M + 15, y + 7);
     font(10, 'normal');
-    if (item.quantity) doc.text(String(item.quantity), qtyX, y + 6.5, { align: 'right' });
-    if (hasAmounts && item.amount !== undefined) {
-      font(10, 'bold', item.amount < 0 ? [192, 57, 43] : TEXT);
-      doc.text(signed(item.amount), amountX, y + 6.5, { align: 'right' });
-    }
+    if (item.quantity) doc.text(String(item.quantity), qtyX, y + 7, { align: 'right' });
     y += h;
   });
 
-  // ---- Payment summary: freight, advance, final amount, balance
-  if (data.summary?.length) {
-    y += 6;
-    const sumW = 100;
-    const sx = M + inner - sumW;
-    data.summary.forEach((row, idx) => {
-      const last = idx === data.summary.length - 1;
-      const h = row.note ? 11 : 8;
-      ensure(h + 2);
-      if (last) {
-        y += 2;
-        doc.setFillColor(...NAVY);
-        doc.roundedRect(sx - 3, y, sumW + 6, 10, 1.5, 1.5, 'F');
-        font(11, 'bold', [255, 255, 255]);
-        doc.text(row.label, sx, y + 6.6);
-        doc.text(money(row.amount), sx + sumW, y + 6.6, { align: 'right' });
-        y += 10;
-        return;
+  // ---- Payment calculation (same rows as the Payment step)
+  if (data.calc?.length) {
+    y += 9;
+    ensure(12 + data.calc.length * 8);
+    const cw = 110;
+    const cx = M + inner - cw;
+    font(7.5, 'bold', MUTED);
+    doc.text('PAYMENT CALCULATION', cx, y);
+    y += 3;
+    data.calc.forEach((row) => {
+      const h = 8;
+      ensure(h);
+      if (row.strong) {
+        doc.setDrawColor(...BORDER);
+        doc.line(cx, y, cx + cw, y);
       }
-      doc.setDrawColor(...BORDER);
-      doc.line(sx, y + h, sx + sumW, y + h);
+      font(row.strong ? 10 : 9.5, row.strong ? 'bold' : 'normal', row.strong ? TEXT : MUTED);
+      doc.text(row.label, cx, y + 5.5);
       font(row.strong ? 10.5 : 9.5, row.strong ? 'bold' : 'normal', row.strong ? TEXT : MUTED);
-      doc.text(row.label, sx, y + 5.5);
-      font(row.strong ? 11 : 9.5, 'bold');
-      doc.text(money(row.amount), sx + sumW, y + 5.5, { align: 'right' });
-      if (row.note) {
-        font(7.5, 'normal', MUTED);
-        doc.text(row.note, sx, y + 9.3);
-      }
+      doc.text(row.amount < 0 ? `- ${money(-row.amount)}` : row.plus && row.amount > 0 ? `+ ${money(row.amount)}` : money(row.amount), cx + cw, y + 5.5, { align: 'right' });
       y += h;
     });
-
-    // Amount in words + status, full width under the totals
-    y += 6;
-    ensure(16);
-    doc.setFillColor(...SOFT);
-    doc.roundedRect(M, y, inner, 13, 1.5, 1.5, 'F');
-    font(7, 'bold', MUTED);
-    doc.text('AMOUNT IN WORDS (FREIGHT AFTER DEDUCTIONS)', M + 5, y + 5);
-    font(9.5, 'bold');
-    doc.text(data.words || '', M + 5, y + 10.2);
-    if (data.status) {
-      const colors = { paid: [27, 122, 71], part: [138, 90, 0], pending: [178, 58, 46] };
-      font(9, 'bold', colors[data.status.tone] || MUTED);
-      doc.text(data.status.label.toUpperCase(), M + inner - 5, y + 7.6, { align: 'right' });
-    }
-    y += 13;
   }
-
-  // ---- Payments made
-  if (data.payments?.length) {
-    y += 8;
-    ensure(10 + data.payments.length * 8);
-    font(7.5, 'bold', MUTED);
-    doc.text('PAYMENTS MADE', M, y);
-    y += 3;
-    data.payments.forEach((p) => {
-      ensure(8);
-      doc.setDrawColor(...BORDER);
-      doc.rect(M, y, inner, 8, 'S');
-      font(9.5, 'bold');
-      doc.text(p.label, M + 5, y + 5.4);
-      font(9, 'normal', MUTED);
-      doc.text(`${p.date}   UTR ${p.utr}`, M + 50, y + 5.4);
-      font(9.5, 'bold');
-      doc.text(money(p.amount), M + inner - 5, y + 5.4, { align: 'right' });
-      y += 8;
-    });
-  }
-
-  // ---- Signatures
-  y += 16;
-  ensure(30);
-  const half = (inner - 20) / 2;
-  [['Prepared by', 'Claritas Transport'], ['Authorised signatory', data.company]].forEach(([label, name], i) => {
-    const x = M + i * (half + 20);
-    doc.setDrawColor(...MUTED);
-    doc.line(x, y, x + half, y);
-    font(7.5, 'normal', MUTED);
-    doc.text(label, x, y + 4.5);
-    font(9.5, 'bold');
-    doc.text(String(name || ''), x, y + 9.5);
-  });
-  y += 16;
 
   // ---- Footer note
 
