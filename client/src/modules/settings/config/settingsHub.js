@@ -50,6 +50,7 @@ export const SETTINGS_HUB = [
         tone: 'warning',
         links: [
           { section: 'trips' },
+          { section: 'payments' },
           { label: 'Requirements', path: '/requirements', keywords: 'enquiry trip booking load' },
         ],
       },

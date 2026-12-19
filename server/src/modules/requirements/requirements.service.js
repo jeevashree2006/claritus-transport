@@ -8,7 +8,7 @@ import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import { geocodePlace } from '../../utils/geocode.js';
 import { STAGE, STAGE_CLOSED, STAGES } from './requirements.stages.js';
-import { chargeRules, computeSettlement, loadSettlement } from './requirements.settlement.js';
+import { chargeRules, computeSettlement, getChargeConfig, loadSettlement } from './requirements.settlement.js';
 
 export const MILESTONES = Object.freeze([
   { key: 'loaded', label: 'Loaded' },
@@ -433,7 +433,7 @@ export async function getRequirement(ref) {
           advancePaid,
           paid,
         }),
-        rules: chargeRules(base.vehicleType.name),
+        rules: chargeRules(base.vehicleType.name, await getChargeConfig()),
       }
     : null;
 
@@ -688,7 +688,7 @@ export function saveTripCharges(ref, { actualTonnes, note }, userId) {
       [req.id]
     );
     if (!info) throw new AppError('A rate must be approved first.', 409);
-    const rules = chargeRules(info.vehicle_name);
+    const rules = chargeRules(info.vehicle_name, await getChargeConfig());
     await conn.query(
       `INSERT INTO requirement_trip_charges
          (requirement_id, planned_tonnes, actual_tonnes, tarpaulin_tonnes, loading_charge, held_balance, note, verified_by)

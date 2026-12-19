@@ -13,7 +13,7 @@
  * deducted: payable = approved rate - damage, exactly as before.
  */
 
-export const TARPAULIN_TONNES = 0.2;
+import { getSection } from '../settings/settings.service.js';
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -22,14 +22,17 @@ export const wheelsOf = (vehicleName) => {
   return m ? Number(m[1]) : null;
 };
 
-/** Charges by vehicle type: loading 500 up to 12 wheel, 1300 above; held balance 3000 below 12 wheel, 5000 from 12 wheel. */
-export function chargeRules(vehicleName) {
+/** The amounts the admin sets on Settings > Payments & deductions. */
+export const getChargeConfig = () => getSection('payments');
+
+/** Charges by vehicle type: loading charge above / up to 12 wheel; held balance from / below 12 wheel. */
+export function chargeRules(vehicleName, cfg) {
   const wheels = wheelsOf(vehicleName);
   const big = wheels !== null && wheels > 12;
   return {
-    tarpaulinTonnes: TARPAULIN_TONNES,
-    loadingCharge: big ? 1300 : 500,
-    heldBalance: wheels !== null && wheels >= 12 ? 5000 : 3000,
+    tarpaulinTonnes: cfg.tarpaulinTonnes,
+    loadingCharge: big ? cfg.loadingChargeAbove12 : cfg.loadingChargeUpTo12,
+    heldBalance: wheels !== null && wheels >= 12 ? cfg.heldBalanceFrom12 : cfg.heldBalanceBelow12,
   };
 }
 
@@ -141,7 +144,7 @@ export async function loadSettlement(db, requirementId) {
       advancePaid,
       paid,
     }),
-    rules: chargeRules(info.vehicle_name),
+    rules: chargeRules(info.vehicle_name, await getChargeConfig()),
     vehicleName: info.vehicle_name,
   };
 }
