@@ -1,7 +1,7 @@
 /**
  * Side box on Trip follow-up: the admin's tonnage check, the deductions and the advance.
  *   freight = per-tonne rate x actual tonnes (extra tonnes raise it)
- *   minus tarpaulin (0.2 t), minus loading charge (by vehicle type) = net payable
+ *   minus tarpaulin (2% of the freight), minus loading charge (by vehicle type) = net payable
  *   advance = net payable - held balance (the held balance is paid with the final payment)
  * The server does the real calculation; the figures here are a preview while typing.
  */
@@ -35,7 +35,7 @@ export default function AdvanceBox({ requirement, onSaved }) {
   const rules = s.rules;
   const perTonne = s.approvedRate / planned;
   const gross = valid ? round2(perTonne * actual) : 0;
-  const tarpaulin = round2(perTonne * rules.tarpaulinTonnes);
+  const tarpaulin = round2((gross * rules.tarpaulinPercent) / 100);
   const net = Math.max(round2(gross - tarpaulin - rules.loadingCharge), 0);
   const held = Math.min(rules.heldBalance, net);
   const advanceDue = round2(net - held);
@@ -88,7 +88,7 @@ export default function AdvanceBox({ requirement, onSaved }) {
             </dd>
           </>
         )}
-        <dt>Tarpaulin ({rules.tarpaulinTonnes} t)</dt>
+        <dt>Tarpaulin ({rules.tarpaulinPercent}%)</dt>
         <dd>− {formatMoney(tarpaulin)}</dd>
         <dt>Loading charge</dt>
         <dd>− {formatMoney(rules.loadingCharge)}</dd>

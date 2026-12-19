@@ -414,7 +414,7 @@ export async function getRequirement(ref) {
     ? {
         plannedTonnes: Number(chargeRow.planned_tonnes),
         actualTonnes: Number(chargeRow.actual_tonnes),
-        tarpaulinTonnes: Number(chargeRow.tarpaulin_tonnes),
+        tarpaulinPercent: Number(chargeRow.tarpaulin_percent),
         loadingCharge: Number(chargeRow.loading_charge),
         heldBalance: Number(chargeRow.held_balance),
         note: chargeRow.note,
@@ -691,11 +691,11 @@ export function saveTripCharges(ref, { actualTonnes, note }, userId) {
     const rules = chargeRules(info.vehicle_name);
     await conn.query(
       `INSERT INTO requirement_trip_charges
-         (requirement_id, planned_tonnes, actual_tonnes, tarpaulin_tonnes, loading_charge, held_balance, note, verified_by)
+         (requirement_id, planned_tonnes, actual_tonnes, tarpaulin_percent, loading_charge, held_balance, note, verified_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE actual_tonnes = VALUES(actual_tonnes), tarpaulin_tonnes = VALUES(tarpaulin_tonnes),
+       ON DUPLICATE KEY UPDATE actual_tonnes = VALUES(actual_tonnes), tarpaulin_percent = VALUES(tarpaulin_percent),
          loading_charge = VALUES(loading_charge), held_balance = VALUES(held_balance), note = VALUES(note), verified_by = VALUES(verified_by)`,
-      [req.id, info.quantity_tonnes, actualTonnes, rules.tarpaulinTonnes, rules.loadingCharge, rules.heldBalance, note, userId]
+      [req.id, info.quantity_tonnes, actualTonnes, rules.tarpaulinPercent, rules.loadingCharge, rules.heldBalance, note, userId]
     );
     const s = await loadSettlement(conn, req.id);
     await addHistory(

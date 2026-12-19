@@ -21,7 +21,7 @@ export default function Settlement({ requirement }) {
           <dd>
             {s.extraAmount >= 0 ? '+' : '−'} {formatMoney(Math.abs(s.extraAmount))}
           </dd>
-          <dt>Tarpaulin ({s.tarpaulinTonnes} t)</dt>
+          <dt>Tarpaulin ({s.tarpaulinPercent}%)</dt>
           <dd>− {formatMoney(s.tarpaulinAmount)}</dd>
           <dt>Loading charge</dt>
           <dd>− {formatMoney(s.loadingCharge)}</dd>
