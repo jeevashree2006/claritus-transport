@@ -174,6 +174,17 @@ export const SETTINGS = Object.freeze([
     default: 5000,
   },
 
+  {
+    key: 'payments.sameAdminApprovesBank',
+    section: 'payments',
+    label: 'Let the same admin approve bank details they entered',
+    help: 'Off: a second person has to approve a transporter\'s bank details (safer, the default). On: the admin who entered them can approve them too. Every approval is recorded in the Audit logs.',
+    frd: 'FR-CM-005',
+    usedBy: 'Transporters page: Approve and Reject on bank details',
+    type: 'boolean',
+    default: false,
+  },
+
   // ---- Reports ------------------------------------------------------------
   {
     key: 'reports.defaultPeriod',

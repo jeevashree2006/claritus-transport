@@ -15,6 +15,7 @@
  */
 import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
+import { getSetting } from '../settings/settings.service.js';
 import { diffValues, maskAccount as maskForAudit, recordAudit } from '../audit-logs/audit-logs.service.js';
 
 /* ---------------------------------------------------------------- audit log (FR-CM-004) */
@@ -450,7 +451,7 @@ export async function getTransporter(ref) {
     createdAt: row.created_at,
     createdBy: row.created_by_name || null,
     updatedAt: row.updated_at,
-    bank: mapBank(row),
+    bank: { ...mapBank(row), selfApproval: Boolean(await getSetting('payments.sameAdminApprovesBank')) },
     summary: moneySummary(moneyRow[0]),
     performance: {
       routesServed,
@@ -638,7 +639,8 @@ export async function approveBank(ref, userId, req = null, { seenRequestedAt = n
   await inTransaction(async (conn) => {
     const row = await lockTransporter(conn, id);
     if (row.bank_status !== 'pending') throw new AppError('There are no bank details waiting for approval.', 409);
-    if (row.bank_requested_by === userId) {
+    const selfOk = await getSetting('payments.sameAdminApprovesBank');
+    if (row.bank_requested_by === userId && !selfOk) {
       throw new AppError('You entered these bank details, so someone else has to approve them.', 403);
     }
     // The details on the reviewer's screen must be the ones waiting now (they may have been changed meanwhile).
@@ -654,7 +656,7 @@ export async function approveBank(ref, userId, req = null, { seenRequestedAt = n
         WHERE id = ?`,
       [userId, new Date(), id]
     );
-    await auditTransporter(req, conn, id, row.name, 'bank_approved', `Approved bank details of ${row.name}`,
+    await auditTransporter(req, conn, id, row.name, 'bank_approved', `Approved bank details of ${row.name}${row.bank_requested_by === userId ? ' (entered and approved by the same person: allowed in Settings)' : ''}`,
       { bankStatus: 'pending', liveBank: auditBank(row.account_holder, row.bank_name, row.account_number, row.ifsc) },
       { bankStatus: 'approved', liveBank: auditBank(row.pending_account_holder, row.pending_bank_name, row.pending_account_number, row.pending_ifsc) });
   });
@@ -668,7 +670,8 @@ export async function rejectBank(ref, note, userId, req = null, { seenRequestedA
   await inTransaction(async (conn) => {
     const row = await lockTransporter(conn, id);
     if (row.bank_status !== 'pending') throw new AppError('There are no bank details waiting for approval.', 409);
-    if (row.bank_requested_by === userId) {
+    const selfOk = await getSetting('payments.sameAdminApprovesBank');
+    if (row.bank_requested_by === userId && !selfOk) {
       throw new AppError('You entered these bank details, so someone else has to review them.', 403);
     }
     // The details on the reviewer's screen must be the ones waiting now (they may have been changed meanwhile).

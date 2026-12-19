@@ -38,7 +38,8 @@ export default function BankDetailsCard({ transporter, onChanged }) {
   const [noteError, setNoteError] = useState('');
 
   const isPending = bank.status === 'pending';
-  const enteredByMe = isPending && bank.requestedBy?.id === user?.id;
+  // Another person has to approve, unless Settings > Payments & deductions lets the same admin do it.
+  const enteredByMe = isPending && bank.requestedBy?.id === user?.id && !bank.selfApproval;
 
   async function approve() {
     setBusy('approve');
