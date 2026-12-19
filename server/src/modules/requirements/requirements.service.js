@@ -198,7 +198,7 @@ function toRequirement(row) {
 /* ---------------------------------------------------------------- lookups */
 
 export async function getLookups() {
-  const [locations] = await pool.query('SELECT id, name, state FROM locations WHERE is_active = 1 ORDER BY name');
+  const [locations] = await pool.query('SELECT id, name, state, role, region FROM locations WHERE is_active = 1 ORDER BY name');
   const [vehicleTypes] = await pool.query(
     'SELECT id, name, capacity_tonnes AS capacityTonnes FROM vehicle_types WHERE is_active = 1 ORDER BY sort_order, name'
   );

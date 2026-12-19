@@ -137,13 +137,10 @@ export default function RequirementCreate({ nav }) {
     };
   }, [values.fromLocationId, values.toLocationId, values.fromPlace, values.toPlace]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const locationOptions = useMemo(
-    () => [
-      ...(lookups?.locations || []).map((l) => ({ value: String(l.id), label: l.state ? `${l.name}, ${l.state}` : l.name })),
-      { value: OTHER, label: 'Other location' },
-    ],
-    [lookups]
-  );
+  // From = loading points, To = destinations. A requirement goes to the transporters who serve that route.
+  const placeOptions = (role) => (lookups?.locations || []).filter((l) => l.role === role).map((l) => ({ value: String(l.id), label: l.name }));
+  const fromOptions = useMemo(() => placeOptions('loading'), [lookups]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toOptions = useMemo(() => placeOptions('destination'), [lookups]); // eslint-disable-line react-hooks/exhaustive-deps
   const vehicleOptions = useMemo(
     () => (lookups?.vehicleTypes || []).map((v) => ({ value: String(v.id), label: `${v.name} (up to ${v.capacityTonnes} t)` })),
     [lookups]
@@ -247,11 +244,11 @@ export default function RequirementCreate({ nav }) {
                 <FormSection title="Route" description="Where the load is picked up and where it goes">
                   <div className="req-form-grid">
                     <Select
-                      label="Loading location"
+                      label="Loading point"
                       name="fromLocationId"
                       required
-                      placeholder="Choose a place"
-                      options={locationOptions}
+                      placeholder="Choose loading point"
+                      options={fromOptions}
                       value={values.fromLocationId}
                       onChange={handleChange}
                       onBlur={handleBlur}
@@ -262,8 +259,8 @@ export default function RequirementCreate({ nav }) {
                       label="Destination"
                       name="toLocationId"
                       required
-                      placeholder="Choose a place"
-                      options={locationOptions}
+                      placeholder="Choose destination"
+                      options={toOptions}
                       value={values.toLocationId}
                       onChange={handleChange}
                       onBlur={handleBlur}

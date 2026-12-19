@@ -6,13 +6,20 @@ import { api } from '../../../services/api';
 
 export const transportersService = {
   /** { items, counts: { all, active, inactive, bankPending } } */
-  async list({ search = '', status = 'all', bank = '', region = '' } = {}) {
+  async list({ search = '', status = 'all', bank = '', region = '', destination = '' } = {}) {
     const params = { status };
+    if (destination) params.destination = destination;
     if (region) params.region = region;
     if (search) params.search = search;
     if (bank) params.bank = bank;
     const { data } = await api.get('/transporters', { params });
     return data.data;
+  },
+
+  /** Places a transporter can serve: [{ id, name }] */
+  async destinations() {
+    const { data } = await api.get('/transporters/destinations');
+    return data.data.destinations;
   },
 
   /** Full profile with history, balance and performance. ref = 'TR0001' or numeric id */

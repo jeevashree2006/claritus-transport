@@ -249,3 +249,34 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
+
+.tr-dest {
+  border: 0;
+  margin: 0 0 var(--gap-md, 12px);
+  padding: 0;
+}
+.tr-dest legend {
+  font-weight: 600;
+  margin-bottom: 4px;
+  padding: 0;
+}
+.tr-dest__grid {
+  display: grid;
+  gap: 6px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  margin-top: 8px;
+}
+.tr-dest__item {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+.tr-dest__actions {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+}
+.tr-dest-cell {
+  display: inline-block;
+  max-width: 260px;
+}

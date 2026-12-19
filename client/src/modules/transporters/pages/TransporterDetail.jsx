@@ -157,6 +157,8 @@ export default function TransporterDetail({ transporterRef, nav }) {
                 <dd>{transporter.city || '–'}</dd>
                 <dt>Address</dt>
                 <dd>{transporter.address || '–'}</dd>
+                <dt>Destinations served</dt>
+                <dd>{transporter.destinations?.length ? transporter.destinations.map((d) => d.name).join(', ') : '–'}</dd>
                 <dt>Regular routes</dt>
                 <dd>{transporter.regularRoutes || '–'}</dd>
               </dl>

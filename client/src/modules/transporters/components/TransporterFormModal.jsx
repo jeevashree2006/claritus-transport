@@ -6,7 +6,7 @@
  *   {open && <TransporterFormModal transporter={t} onClose={...} onSaved={(t, message) => ...} />}
  *   Leave out `transporter` to add a new one.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Input, Modal } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import { getFieldErrors, transportersService } from '../services/transportersService';
@@ -38,6 +38,21 @@ export default function TransporterFormModal({ transporter, onClose, onSaved }) 
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [destOptions, setDestOptions] = useState(null); // [{ id, name }] once loaded
+  const [destIds, setDestIds] = useState(() => (transporter?.destinations || []).map((d) => d.id));
+
+  useEffect(() => {
+    let cancelled = false;
+    transportersService
+      .destinations()
+      .then((list) => !cancelled && setDestOptions(list))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const toggleDest = (id) => setDestIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   const field = (name) => ({
     name,
@@ -72,6 +87,8 @@ export default function TransporterFormModal({ transporter, onClose, onSaved }) 
       region: values.region,
       address: values.address,
       regularRoutes: values.regularRoutes,
+      // Only sent once the list has loaded, so a slow load can never wipe the destinations.
+      ...(destOptions ? { destinationIds: destIds } : {}),
       bank: bankEdited
         ? {
             accountHolder: values.accountHolder,
@@ -134,6 +151,32 @@ export default function TransporterFormModal({ transporter, onClose, onSaved }) 
         <div className="tr-form__row">
           <Input label="Address (optional)" placeholder="Street, area" autoComplete="street-address" {...field('address')} />
         </div>
+        <fieldset className="tr-dest">
+          <legend>Destinations served</legend>
+          <p className="tr-muted">A load from this transporter&apos;s region goes only to transporters who serve its destination.</p>
+          {destOptions ? (
+            <>
+              <div className="tr-dest__grid">
+                {destOptions.map((d) => (
+                  <label key={d.id} className="tr-dest__item">
+                    <input type="checkbox" checked={destIds.includes(d.id)} onChange={() => toggleDest(d.id)} />
+                    <span>{d.name}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="tr-dest__actions">
+                <button type="button" className="tr-link" onClick={() => setDestIds(destOptions.map((d) => d.id))}>
+                  Select all
+                </button>
+                <button type="button" className="tr-link" onClick={() => setDestIds([])}>
+                  Clear
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="tr-muted">Loading destinations…</p>
+          )}
+        </fieldset>
         <Input
           label="Regular routes (optional)"
           placeholder="Chennai – Bengaluru, Hosur – Pune"

@@ -163,7 +163,7 @@ export async function startEnquiry(ref, { userId = null } = {}) {
       ({ picks, basis, summary: why } = await selectTransporters(pool, r));
     }
     if (!picks.length) {
-      const note = 'No active transporter with a WhatsApp number. Add one on the Transporters page, then start the agent again.';
+      const note = `${why || 'No active transporter with a WhatsApp number'}. Add or edit transporters on the Transporters page (region and destinations), then start the agent again.`;
       await setRun(pool, r.id, 'no_transporter', { basis, note });
       await addHistory(pool, r, STAGE.ENQUIRY, 'agent_no_transporter', note);
       return;

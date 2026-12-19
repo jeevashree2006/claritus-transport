@@ -34,6 +34,8 @@ function validateTransporter(body = {}) {
     region: text(body.region).toUpperCase() || null,
     address: text(body.address) || null,
     regularRoutes: text(body.regularRoutes) || null,
+    // undefined = leave the destinations as they are
+    destinationIds: Array.isArray(body.destinationIds) ? body.destinationIds.map(Number).filter((n) => Number.isInteger(n) && n > 0) : undefined,
     bank: null,
   };
 
@@ -77,8 +79,14 @@ export async function list(req, res) {
   const bank = req.query.bank === 'pending' ? 'pending' : '';
   const search = text(req.query.search).slice(0, 100);
   const region = text(req.query.region).slice(0, 40);
-  const data = await service.listTransporters({ search, status, bank, region });
+  const destination = Number(req.query.destination) > 0 ? Number(req.query.destination) : 0;
+  const data = await service.listTransporters({ search, status, bank, region, destination });
   return sendSuccess(res, { message: 'Transporters.', data });
+}
+
+export async function destinationOptions(req, res) {
+  const destinations = await service.listDestinationOptions();
+  return sendSuccess(res, { message: 'Destinations.', data: { destinations } });
 }
 
 export async function get(req, res) {

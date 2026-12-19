@@ -18,6 +18,42 @@ import { AppError } from '../../utils/AppError.js';
 import { getSetting } from '../settings/settings.service.js';
 import { diffValues, maskAccount as maskForAudit, recordAudit } from '../audit-logs/audit-logs.service.js';
 
+/* ---------------------------------------------------------------- destinations */
+
+/** Destinations each transporter serves: Map(transporterId -> [{ id, name }]). */
+async function destinationsOf(db, ids) {
+  const map = new Map();
+  if (!ids.length) return map;
+  const [rows] = await db.query(
+    `SELECT td.transporter_id AS tid, l.id, l.name
+       FROM transporter_destinations td JOIN locations l ON l.id = td.location_id
+      WHERE td.transporter_id IN (?) ORDER BY l.name`,
+    [ids]
+  );
+  for (const r of rows) {
+    if (!map.has(r.tid)) map.set(r.tid, []);
+    map.get(r.tid).push({ id: r.id, name: r.name });
+  }
+  return map;
+}
+
+/** The destinations a transporter can be given (the To list on the requirement form). */
+export async function listDestinationOptions() {
+  const [rows] = await pool.query("SELECT id, name FROM locations WHERE role = 'destination' AND is_active = 1 ORDER BY name");
+  return rows;
+}
+
+/** Replaces the destinations of a transporter. Only destination places are accepted. */
+async function saveDestinations(db, transporterId, ids) {
+  const wanted = [...new Set((ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (wanted.length) {
+    const [ok] = await db.query("SELECT id FROM locations WHERE role = 'destination' AND id IN (?)", [wanted]);
+    if (ok.length !== wanted.length) throw new AppError('Choose destinations from the list.', 400, { errors: { destinationIds: 'Choose destinations from the list' } });
+  }
+  await db.query('DELETE FROM transporter_destinations WHERE transporter_id = ?', [transporterId]);
+  if (wanted.length) await db.query('INSERT INTO transporter_destinations (transporter_id, location_id) VALUES ?', [wanted.map((l) => [transporterId, l])]);
+}
+
 /* ---------------------------------------------------------------- audit log (FR-CM-004) */
 
 /** Fields written to the audit log. Account numbers are masked (last 4 digits only). */
@@ -240,7 +276,7 @@ async function inTransaction(work) {
  * @param {{ search?: string, status?: 'active'|'inactive'|'all', bank?: 'pending'|'' }} filters
  * @returns {{ items, counts: { active, inactive, all, bankPending } }}
  */
-export async function listTransporters({ search = '', status = 'all', bank = '', region = '' } = {}) {
+export async function listTransporters({ search = '', status = 'all', bank = '', region = '', destination = 0 } = {}) {
   const where = [];
   const params = [];
 
@@ -250,6 +286,10 @@ export async function listTransporters({ search = '', status = 'all', bank = '',
   if (region) {
     where.push('t.region = ?');
     params.push(region);
+  }
+  if (destination) {
+    where.push('EXISTS (SELECT 1 FROM transporter_destinations td WHERE td.transporter_id = t.id AND td.location_id = ?)');
+    params.push(Number(destination));
   }
 
   const term = search.trim();
@@ -293,8 +333,13 @@ export async function listTransporters({ search = '', status = 'all', bank = '',
     "SELECT DISTINCT region FROM transporters WHERE region IS NOT NULL AND region <> '' ORDER BY region"
   );
 
+  const destMap = await destinationsOf(pool, rows.map((r) => r.id));
+
   return {
-    items: rows.map((r) => mapListRow(r, moneyById.get(r.id) || moneySummary(null))),
+    items: rows.map((r) => ({
+      ...mapListRow(r, moneyById.get(r.id) || moneySummary(null)),
+      destinations: (destMap.get(r.id) || []).map((d) => d.name),
+    })),
     regions: regionRows.map((r) => r.region),
     counts: {
       all: Number(counts.allCount || 0),
@@ -457,6 +502,7 @@ export async function getTransporter(ref) {
     whatsapp: row.whatsapp,
     city: row.city,
     region: row.region,
+    destinations: (await destinationsOf(pool, [row.id])).get(row.id) || [],
     address: row.address,
     regularRoutes: row.regular_routes,
     isActive: Boolean(row.is_active),
@@ -552,6 +598,7 @@ async function createTransporterLocked(input, userId, req) {
         ? { pendingBank: auditBank(input.bank.accountHolder, input.bank.bankName, input.bank.accountNumber, input.bank.ifsc) }
         : {}),
     });
+    if (Array.isArray(input.destinationIds)) await saveDestinations(pool, result.insertId, input.destinationIds);
     return getTransporter(result.insertId);
   } catch (error) {
     return rethrowDuplicate(error);
@@ -583,6 +630,8 @@ async function updateTransporterLocked(ref, input, userId, req) {
           WHERE id = ?`,
         [input.name, input.contactPerson, input.mobile, input.whatsapp, input.city, input.region, input.address, input.regularRoutes, id]
       );
+
+      if (Array.isArray(input.destinationIds)) await saveDestinations(conn, id, input.destinationIds);
 
       if (input.bank) {
         const { live, pending, status } = mapBank(row);

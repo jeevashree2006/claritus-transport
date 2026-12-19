@@ -22,6 +22,11 @@ const STATUS_OPTIONS = [
 const COLUMNS = [
   { key: 'code', header: 'Code' },
   { key: 'region', header: 'Region', render: (t) => t.region || '–' },
+  {
+    key: 'destinations',
+    header: 'Destinations',
+    render: (t) => (t.destinations?.length ? <span className="tr-dest-cell">{t.destinations.join(', ')}</span> : '–'),
+  },
   { key: 'name', header: 'Transporter', render: (t) => <span className="tr-cell-strong">{t.name}</span> },
   { key: 'city', header: 'City', render: (t) => t.city || '–' },
   { key: 'contactPerson', header: 'Contact' },
@@ -57,6 +62,8 @@ export default function TransporterList({ nav }) {
   const [query, setQuery] = useState(''); // debounced search
   const [status, setStatus] = useState('all');
   const [region, setRegion] = useState('');
+  const [destination, setDestination] = useState('');
+  const [destinationList, setDestinationList] = useState([]);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -75,7 +82,9 @@ export default function TransporterList({ nav }) {
     setLoading(true);
     setError('');
     const filters =
-      status === 'bank-pending' ? { search: query, status: 'all', bank: 'pending', region } : { search: query, status, region };
+      status === 'bank-pending'
+        ? { search: query, status: 'all', bank: 'pending', region, destination }
+        : { search: query, status, region, destination };
     transportersService
       .list(filters)
       .then((data) => !cancelled && setResult(data))
@@ -84,11 +93,18 @@ export default function TransporterList({ nav }) {
     return () => {
       cancelled = true;
     };
-  }, [query, status, region, reloadKey]);
+  }, [query, status, region, destination, reloadKey]);
+
+  useEffect(() => {
+    transportersService
+      .destinations()
+      .then(setDestinationList)
+      .catch(() => {});
+  }, []);
 
   const items = result?.items || [];
   const counts = result?.counts;
-  const filtered = Boolean(query) || status !== 'all' || Boolean(region);
+  const filtered = Boolean(query) || status !== 'all' || Boolean(region) || Boolean(destination);
   const regionOptions = [
     { value: '', label: 'All regions' },
     ...(result?.regions || []).map((r) => ({ value: r, label: r })),
@@ -135,6 +151,13 @@ export default function TransporterList({ nav }) {
           aria-label="Search transporters"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+        />
+        <Select
+          className="tr-toolbar__status"
+          aria-label="Filter by destination"
+          options={[{ value: '', label: 'All destinations' }, ...destinationList.map((d) => ({ value: String(d.id), label: d.name }))]}
+          value={destination}
+          onChange={(e) => setDestination(e.target.value)}
         />
         <Select
           className="tr-toolbar__status"

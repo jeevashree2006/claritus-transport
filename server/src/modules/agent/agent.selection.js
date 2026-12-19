@@ -40,9 +40,31 @@ export function listsRoute(regularRoutes, fromName, toName) {
     });
 }
 
+async function selectByRoute(db, req, region) {
+  const [rows] = await db.query(
+    `SELECT t.id, t.name, t.whatsapp, COALESCE(rt.trips, 0) AS routeTrips, COALESCE(al.trips, 0) AS allTrips
+       FROM transporters t
+       JOIN transporter_destinations td ON td.transporter_id = t.id AND td.location_id = ?
+       LEFT JOIN (SELECT transporter_id, COUNT(*) AS trips FROM requirement_bookings b JOIN requirements r ON r.id = b.requirement_id
+                   WHERE r.id <> ? AND r.from_location_id = ? AND r.to_location_id = ? GROUP BY transporter_id) rt ON rt.transporter_id = t.id
+       LEFT JOIN (SELECT transporter_id, COUNT(*) AS trips FROM requirement_bookings WHERE requirement_id <> ? GROUP BY transporter_id) al ON al.transporter_id = t.id
+      WHERE t.is_active = 1 AND t.whatsapp IS NOT NULL AND TRIM(t.whatsapp) <> '' AND LOWER(TRIM(t.region)) = LOWER(TRIM(?))
+      ORDER BY routeTrips DESC, allTrips DESC, t.name`,
+    [req.to_location_id, req.id, req.from_location_id, req.to_location_id, req.id, region]
+  );
+  const picks = rows.map((t) => ({ id: t.id, name: t.name, whatsapp: t.whatsapp, kind: 'route', reason: `Serves ${region} to this destination` }));
+  const summary = picks.length ? `${picks.length} transporter${picks.length === 1 ? '' : 's'} serve this route` : `No active ${region} transporter serves this destination`;
+  return { picks, basis: picks.length ? 'route' : 'none', summary };
+}
+
 export async function selectTransporters(db, req) {
   const max = Math.max(agentConfig.maxTransporters, 1);
   const min = Math.min(Math.max(agentConfig.minTransporters, 1), max);
+
+  // A requirement from a loading point (it has a region) goes ONLY to the active transporters of that
+  // region who serve the destination. Everybody who matches is asked; nobody else is.
+  const [[loading]] = await db.query('SELECT region FROM locations WHERE id = ?', [req.from_location_id]);
+  if (loading?.region) return selectByRoute(db, req, loading.region);
 
   const [rows] = await db.query(
     `SELECT t.id, t.name, t.city, t.whatsapp, t.regular_routes, lf.name AS fromName, lt.name AS toName,
