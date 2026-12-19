@@ -8,6 +8,7 @@ import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import { geocodePlace } from '../../utils/geocode.js';
 import { STAGE, STAGE_CLOSED, STAGES } from './requirements.stages.js';
+import { chargeRules, computeSettlement, loadSettlement } from './requirements.settlement.js';
 
 export const MILESTONES = Object.freeze([
   { key: 'loaded', label: 'Loaded' },
@@ -407,11 +408,34 @@ export async function getRequirement(ref) {
   const delivery = deliveries[0] ? { ...deliveries[0], damageAmount: num(deliveries[0].damageAmount) } : null;
   const paymentList = payments.map((p) => ({ ...p, amount: num(p.amount) }));
 
-  // Settlement is plain software arithmetic (BR rule 9): payable = rate - approved damage.
-  const approvedRate = approval?.approvedRate || 0;
-  const deduction = delivery?.damageAmount || 0;
-  const payable = Math.max(approvedRate - deduction, 0);
+  // Settlement is plain software arithmetic (BR rule 9) - see requirements.settlement.js.
+  const [[chargeRow]] = await pool.query('SELECT * FROM requirement_trip_charges WHERE requirement_id = ?', [id]);
+  const tripCharges = chargeRow
+    ? {
+        plannedTonnes: Number(chargeRow.planned_tonnes),
+        actualTonnes: Number(chargeRow.actual_tonnes),
+        tarpaulinTonnes: Number(chargeRow.tarpaulin_tonnes),
+        loadingCharge: Number(chargeRow.loading_charge),
+        heldBalance: Number(chargeRow.held_balance),
+        note: chargeRow.note,
+        verifiedAt: chargeRow.verified_at,
+      }
+    : null;
   const paid = paymentList.reduce((sum, p) => sum + p.amount, 0);
+  const advancePaid = paymentList.filter((p) => p.type === 'advance').reduce((sum, p) => sum + p.amount, 0);
+  const settlement = approval
+    ? {
+        ...computeSettlement({
+          approvedRate: approval.approvedRate,
+          plannedTonnes: base.quantityTonnes,
+          charges: tripCharges,
+          damage: delivery?.damageAmount || 0,
+          advancePaid,
+          paid,
+        }),
+        rules: chargeRules(base.vehicleType.name),
+      }
+    : null;
 
   const milestones = Object.fromEntries(milestoneRows.map((m) => [m.milestone, { at: m.at, note: m.note, recordedBy: m.recordedBy }]));
 
@@ -428,7 +452,8 @@ export async function getRequirement(ref) {
     nextMilestone: MILESTONES.find((m) => !milestones[m.key])?.key || null,
     delivery,
     payments: paymentList,
-    settlement: approval ? { approvedRate, deduction, payable, paid, balance: Math.max(payable - paid, 0) } : null,
+    tripCharges,
+    settlement,
     lastApprovedRate: lastRates[0] ? { ...lastRates[0], rate: num(lastRates[0].rate) } : null,
   };
 }
@@ -648,6 +673,67 @@ export function recordMilestone(ref, { milestone, note }, userId) {
   });
 }
 
+/** Admin's tonnage check at Trip follow-up: actual tonnes loaded; the deductions come from the vehicle type. */
+export function saveTripCharges(ref, { actualTonnes, note }, userId) {
+  return runStage(ref, STAGE.TRIP_FOLLOWUP, async (conn, req) => {
+    const [[adv]] = await conn.query(
+      "SELECT COUNT(*) AS n FROM requirement_payments WHERE requirement_id = ? AND payment_type = 'advance'",
+      [req.id]
+    );
+    if (Number(adv.n)) throw new AppError('The advance is already paid, so the tonnage and deductions are locked.', 409);
+    const [[info]] = await conn.query(
+      `SELECT r.quantity_tonnes, vt.name AS vehicle_name FROM requirements r
+         JOIN vehicle_types vt ON vt.id = r.vehicle_type_id
+         JOIN requirement_rate_approvals a ON a.requirement_id = r.id WHERE r.id = ?`,
+      [req.id]
+    );
+    if (!info) throw new AppError('A rate must be approved first.', 409);
+    const rules = chargeRules(info.vehicle_name);
+    await conn.query(
+      `INSERT INTO requirement_trip_charges
+         (requirement_id, planned_tonnes, actual_tonnes, tarpaulin_tonnes, loading_charge, held_balance, note, verified_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE actual_tonnes = VALUES(actual_tonnes), tarpaulin_tonnes = VALUES(tarpaulin_tonnes),
+         loading_charge = VALUES(loading_charge), held_balance = VALUES(held_balance), note = VALUES(note), verified_by = VALUES(verified_by)`,
+      [req.id, info.quantity_tonnes, actualTonnes, rules.tarpaulinTonnes, rules.loadingCharge, rules.heldBalance, note, userId]
+    );
+    const s = await loadSettlement(conn, req.id);
+    await addHistory(
+      conn,
+      req.id,
+      STAGE.TRIP_FOLLOWUP,
+      'tonnage_checked',
+      `Tonnage checked: ${actualTonnes} t loaded (booked ${Number(info.quantity_tonnes)} t). Net payable ${money(s.payable)}, advance ${money(s.advanceAmount)}`,
+      userId
+    );
+  });
+}
+
+/** The advance, paid after booking once the tonnage and deductions are saved. The requirement stays at Trip follow-up. */
+export function recordAdvance(ref, { amount, utr }, userId) {
+  return runStage(ref, STAGE.TRIP_FOLLOWUP, async (conn, req) => {
+    const s = await loadSettlement(conn, req.id);
+    if (!s?.checked) throw new AppError('Save the tonnage check first. The advance is worked out from it.', 409);
+    if (s.advancePaid > 0) throw new AppError('The advance is already recorded.', 409);
+    if (!(s.advanceAmount > 0)) throw new AppError('No advance is due for this trip.', 409);
+    if (Math.abs(amount - s.advanceAmount) > 0.001) {
+      throw new AppError(`The advance must be ${money(s.advanceAmount)}.`, 400, { errors: { amount: `Must be ${money(s.advanceAmount)}` } });
+    }
+    try {
+      await conn.query(
+        "INSERT INTO requirement_payments (requirement_id, payment_type, amount, utr, recorded_by) VALUES (?, 'advance', ?, ?, ?)",
+        [req.id, amount, utr, userId]
+      );
+    } catch (error) {
+      if (error.code === 'ER_DUP_ENTRY') {
+        throw new AppError('This UTR is already recorded against another payment.', 409, { errors: { utr: 'UTR already used' } });
+      }
+      throw error;
+    }
+    await addHistory(conn, req.id, STAGE.TRIP_FOLLOWUP, 'advance_paid', `Advance ${money(amount)} paid (UTR ${utr})`, userId);
+  });
+}
+
 /* ---------------------------------------------------------------- stage 7: delivery */
 
 export function recordDelivery(ref, { podNumber, damageAmount, damageNote }, userId) {
@@ -679,9 +765,8 @@ export function recordDelivery(ref, { podNumber, damageAmount, damageNote }, use
 
 export function recordPayment(ref, { amount, utr }, userId) {
   return runStage(ref, STAGE.PAYMENT, async (conn, req) => {
-    const [[approval]] = await conn.query('SELECT approved_rate FROM requirement_rate_approvals WHERE requirement_id = ?', [req.id]);
-    const [[delivery]] = await conn.query('SELECT damage_amount FROM requirement_deliveries WHERE requirement_id = ?', [req.id]);
-    const payable = Number(approval.approved_rate) - Number(delivery?.damage_amount || 0);
+    const settlement = await loadSettlement(conn, req.id);
+    const payable = settlement.payable; // the whole trip, advance included
 
     // A payment needs the admin's final approval (given on the Payment step) and the
     // transporter's bank details approved by a second person - checked here too, not only on screen.
@@ -727,9 +812,11 @@ export function recordPayment(ref, { amount, utr }, userId) {
       throw new AppError('The payable amount changed after the final approval. Ask the admin to approve it again.', 409);
     }
 
-    if (Math.abs(amount - payable) > 0.001) {
-      throw new AppError(`The amount paid must equal the payable amount, ${money(payable)}.`, 400, {
-        errors: { amount: `Must be ${money(payable)}` },
+    // The final payment is what is left after the advance.
+    if (settlement.balance <= 0) throw new AppError('Nothing is left to pay for this trip.', 409);
+    if (Math.abs(amount - settlement.balance) > 0.001) {
+      throw new AppError(`The amount paid must equal the amount left to pay, ${money(settlement.balance)}.`, 400, {
+        errors: { amount: `Must be ${money(settlement.balance)}` },
       });
     }
 

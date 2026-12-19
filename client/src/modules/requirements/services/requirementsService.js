@@ -65,6 +65,12 @@ export const requirementsService = {
   /** Stage 6: { milestone: 'loaded' | 'departed' | 'reached' | 'unloaded', note } */
   recordMilestone: (ref, payload) => stageAction(ref, 'milestones', payload),
 
+  /** Stage 6: admin's tonnage check { actualTonnes, note } - deductions come from the vehicle type */
+  saveTripCharges: (ref, payload) => stageAction(ref, 'trip-charges', payload),
+
+  /** Stage 6: the advance { amount, utr } */
+  recordAdvance: (ref, payload) => stageAction(ref, 'advance', payload),
+
   /** Stage 7: { podNumber, damageAmount, damageNote } */
   recordDelivery: (ref, payload) => stageAction(ref, 'delivery', payload),
 

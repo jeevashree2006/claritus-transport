@@ -9,6 +9,7 @@ import { MILESTONES } from '../../config/stages';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
 import { formatDateTime } from '../../utils/format';
+import AdvanceBox from './AdvanceBox';
 import './StageForms.css';
 
 export default function TripFollowUpForm({ requirement, onSaved }) {
@@ -25,7 +26,8 @@ export default function TripFollowUpForm({ requirement, onSaved }) {
     submit(() => requirementsService.recordMilestone(requirement.requirementNo, { milestone, note: note.trim() }));
 
   return (
-    <div className="stage-form">
+    <div className="stage-form trip-layout">
+      <div className="stage-form trip-layout__main">
       <p className="stage-form__intro">
         Vehicle {booking.vehicleNo}, driver {booking.driverName} ({booking.driverMobile}). Mark each milestone as it
         happens.
@@ -69,6 +71,8 @@ export default function TripFollowUpForm({ requirement, onSaved }) {
         onChange={(e) => setNote(e.target.value)}
         disabled={submitting}
       />
+      </div>
+      <AdvanceBox requirement={requirement} onSaved={onSaved} />
     </div>
   );
 }

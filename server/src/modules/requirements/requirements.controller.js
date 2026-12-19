@@ -288,6 +288,31 @@ export async function recordMilestone(req, res) {
   return respond(res, requirement, 'Milestone recorded.');
 }
 
+// Stage 6: the admin's tonnage check (actual tonnes loaded) and the advance
+export async function saveTripCharges(req, res) {
+  const actualTonnes = Math.round(Number(req.body?.actualTonnes) * 100) / 100;
+  const note = text(req.body?.note) || null;
+  const errors = {};
+  if (!(actualTonnes > 0)) errors.actualTonnes = 'Enter the tonnes loaded (at least 0.01)';
+  else if (actualTonnes > 1000) errors.actualTonnes = 'Quantity looks too large';
+  if (note && note.length > NOTE_MAX) errors.note = `Keep the note under ${NOTE_MAX} characters`;
+  check(errors);
+  const requirement = await service.saveTripCharges(req.params.ref, { actualTonnes, note }, req.user.id);
+  return respond(res, requirement, 'Tonnage and deductions saved.');
+}
+
+export async function recordAdvance(req, res) {
+  const amount = toAmount(req.body?.amount);
+  const utr = text(req.body?.utr).toUpperCase();
+  const errors = {};
+  if (!(amount > 0)) errors.amount = 'Enter the advance paid';
+  else if (amount > MAX_RATE) errors.amount = 'This amount looks too large';
+  if (!UTR_RE.test(utr)) errors.utr = 'Enter the UTR: 10 to 22 letters and numbers';
+  check(errors);
+  const requirement = await service.recordAdvance(req.params.ref, { amount, utr }, req.user.id);
+  return respond(res, requirement, 'Advance recorded.');
+}
+
 // Stage 7
 export async function recordDelivery(req, res) {
   const podNumber = text(req.body?.podNumber).toUpperCase();

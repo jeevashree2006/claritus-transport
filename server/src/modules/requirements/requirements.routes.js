@@ -21,6 +21,8 @@ router.post('/:ref/quotations', asyncHandler(controller.recordQuotations)); // 3
 router.post('/:ref/rate-approval', asyncHandler(controller.approveRate)); // 4
 router.post('/:ref/booking', asyncHandler(controller.bookVehicle)); // 5
 router.post('/:ref/milestones', asyncHandler(controller.recordMilestone)); // 6
+router.post('/:ref/trip-charges', asyncHandler(controller.saveTripCharges)); // 6: tonnage check + deductions
+router.post('/:ref/advance', asyncHandler(controller.recordAdvance)); // 6: advance payment
 router.post('/:ref/delivery', asyncHandler(controller.recordDelivery)); // 7
 router.post('/:ref/payment', asyncHandler(controller.recordPayment)); // 8
 router.post('/:ref/cancel', asyncHandler(controller.cancel)); // any open stage, before a payment

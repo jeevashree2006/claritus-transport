@@ -16,6 +16,7 @@ import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import * as requirements from '../requirements/requirements.service.js';
 import { STAGE } from '../requirements/requirements.stages.js';
+import { loadSettlement } from '../requirements/requirements.settlement.js';
 import * as chat from './agent.chat.js';
 import { agentConfig, isLlmEnabled, isWhatsAppTestMode, llmLabel, llmShortLabel } from './agent.config.js';
 import { choicesOf } from './agent.messages.js';
@@ -1280,8 +1281,10 @@ async function finalApprovalData(r) {
     [r.id]
   );
 
-  const approvedRate = Number(x.approved_rate);
-  const deduction = Number(x.damage);
+  // Tonnage check, tarpaulin and loading charge come in too (see requirements.settlement.js).
+  const full = await loadSettlement(pool, r.id);
+  const approvedRate = full.grossRate;
+  const deduction = full.deduction;
   // 'rejected' = a later change was turned down; the live details (approved earlier) are still in use.
   const bankReady = ['approved', 'rejected'].includes(x.bank_status) && Boolean(x.account_number && x.ifsc && x.account_holder);
   // An approval given for other bank details than the live ones no longer counts: it has to be given again.
@@ -1351,7 +1354,7 @@ async function finalApprovalData(r) {
         verifiedAt: doc?.reviewed_at || (paperPod ? x.delivery_verified_at : null),
         paper: paperPod,
       },
-      settlement: { approvedRate, deduction, payable: Math.max(approvedRate - deduction, 0) },
+      settlement: { approvedRate, deduction, payable: full.payable },
       problems,
       // true when an earlier approval was for bank details that have since changed
       staleApproval,

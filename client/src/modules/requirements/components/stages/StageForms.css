@@ -334,3 +334,66 @@
   font-weight: normal;
   color: var(--color-text-muted);
 }
+
+/* ---- Trip follow-up: milestones + advance side box ------------------------------ */
+.trip-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.trip-layout__main {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .trip-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.advance-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--color-surface-muted, var(--color-surface));
+}
+
+.advance-box__title {
+  margin: 0;
+  font-size: var(--font-size-md, 1rem);
+}
+
+.advance-box__hint {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.advance-box__rows {
+  max-width: none;
+}
+
+.advance-box__note {
+  font-size: var(--font-size-xs);
+}
+
+.advance-box__pay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.advance-box__paid {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

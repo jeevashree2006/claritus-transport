@@ -1,6 +1,7 @@
 /**
  * Stage 8 - pay the transporter and close the trip.
- * Payable = approved rate - damage, calculated by the server (software logic, not AI).
+ * Net payable = freight (actual tonnes) - tarpaulin - loading charge - damage, calculated by the server
+ * (software logic, not AI). The final payment is what is left after the advance.
  */
 import { useState } from 'react';
 import { Banknote, Hash, IndianRupee } from 'lucide-react';
@@ -16,7 +17,7 @@ const UTR_RE = /^[A-Z0-9]{10,22}$/;
 
 export default function PaymentForm({ requirement, onSaved }) {
   const { settlement } = requirement;
-  const [amount, setAmount] = useState(String(settlement.payable));
+  const [amount, setAmount] = useState(String(settlement.balance));
   const [utr, setUtr] = useState('');
   const [final, setFinal] = useState(null); // final approval (transporter details + POD), given before paying
   const [finalError, setFinalError] = useState(''); // the final approval section couldn't load
@@ -31,7 +32,7 @@ export default function PaymentForm({ requirement, onSaved }) {
     const paid = parseAmount(amount);
     if (paid === null) errors.amount = 'Enter the amount paid';
     else if (!Number.isFinite(paid)) errors.amount = 'Enter the amount in numbers, e.g. 1500';
-    else if (paid !== settlement.payable) errors.amount = `Must equal the payable amount, ${formatMoney(settlement.payable)}`;
+    else if (paid !== settlement.balance) errors.amount = `Must equal the amount left to pay, ${formatMoney(settlement.balance)}`;
     if (!UTR_RE.test(cleanUtr)) errors.utr = 'Enter the UTR: 10 to 22 letters and numbers';
     if (Object.keys(errors).length) return setFieldErrors(errors);
     return submit(() => requirementsService.recordPayment(requirement.requirementNo, { amount: paid, utr: cleanUtr }));
