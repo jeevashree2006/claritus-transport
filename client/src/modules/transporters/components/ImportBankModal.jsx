@@ -8,6 +8,7 @@ import { Alert, Button, Modal } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import { downloadExcel } from '../../../utils/exportExcel';
 import { readBankSheet } from '../utils/bankSheet';
+import { readPdfFile } from '../utils/pdfTable';
 import { transportersService } from '../services/transportersService';
 
 const TEMPLATE_COLUMNS = [
@@ -27,6 +28,7 @@ export default function ImportBankModal({ onClose, onDone }) {
   const [sheet, setSheet] = useState(null); // { rows, problem } after Check
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
   const [results, setResults] = useState(null);
   const fileRef = useRef(null);
 
@@ -34,7 +36,7 @@ export default function ImportBankModal({ onClose, onDone }) {
     let cancelled = false;
     transportersService
       .list({ status: 'all' })
-      .then((r) => !cancelled && setTransporters(r.items.map((t) => ({ code: t.code, name: t.name }))))
+      .then((r) => !cancelled && setTransporters(r.items.map((t) => ({ code: t.code, name: t.name, mobile: t.mobile, whatsapp: t.whatsapp }))))
       .catch((e) => !cancelled && setError(getErrorMessage(e)));
     return () => {
       cancelled = true;
@@ -50,7 +52,25 @@ export default function ImportBankModal({ onClose, onDone }) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    const content = await file.text();
+    setError('');
+    setNote('');
+    let content;
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+      try {
+        const pdf = await readPdfFile(file);
+        if (!pdf.found) {
+          setError('No bank details found in this PDF. It needs a table with Account Number and IFSC columns (a scanned image will not work).');
+          return;
+        }
+        content = pdf.text;
+        setNote(`${pdf.found} rows with bank details read from the PDF${pdf.skipped ? `, ${pdf.skipped} without bank details left out` : ''}. Check them below.`);
+      } catch {
+        setError('Could not read this PDF.');
+        return;
+      }
+    } else {
+      content = await file.text();
+    }
     setText(content);
     check(content);
   };
@@ -136,7 +156,7 @@ export default function ImportBankModal({ onClose, onDone }) {
                   <Download size={14} aria-hidden="true" /> Download sheet
                 </button>
               </li>
-              <li>Copy the rows with the heading row from Excel and paste them below, or choose a CSV file.</li>
+              <li>Copy the rows with the heading row from Excel and paste them below, or choose a PDF or CSV file.</li>
             </ol>
             <p className="tr-muted">
               Format the account number column as Text before typing, so Excel does not shorten long numbers. If the bank name is left empty, it is
@@ -154,12 +174,13 @@ export default function ImportBankModal({ onClose, onDone }) {
               aria-label="Pasted rows"
             />
             <div>
-              <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={onFile} />
-              <Button variant="secondary" icon={Upload} onClick={() => fileRef.current?.click()}>
-                Choose CSV file
+              <input ref={fileRef} type="file" accept=".pdf,.csv,.tsv,.txt,application/pdf,text/csv" hidden onChange={onFile} />
+              <Button variant="secondary" icon={Upload} onClick={() => fileRef.current?.click()} disabled={!transporters}>
+                Choose PDF or CSV file
               </Button>
             </div>
 
+            {note && <Alert tone="info">{note}</Alert>}
             {sheet?.problem && <Alert tone="danger">{sheet.problem}</Alert>}
             {sheet && !sheet.problem && (
               <>

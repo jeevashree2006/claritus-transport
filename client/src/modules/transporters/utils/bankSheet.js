@@ -55,6 +55,7 @@ function findColumns(header) {
     ['accountNumber', (h) => h.includes('number') || h.includes('account no') || h === 'a c no' || h.includes('acc no')],
     ['accountHolder', (h) => h.includes('holder') || h.includes('account name') || h.includes('beneficiary')],
     ['code', (h) => h.includes('code')],
+    ['phone', (h) => h.includes('phone') || h.includes('mobile') || h.includes('whatsapp')],
     ['bankName', (h) => h.includes('bank')],
     ['name', (h) => h.includes('transport') || h === 'name' || h.includes('vendor')],
   ];
@@ -68,7 +69,7 @@ function findColumns(header) {
 
 /**
  * @param text           pasted text or CSV file content
- * @param transporters   [{ code, name }] to find a transporter by name when the sheet has no code
+ * @param transporters   [{ code, name, mobile, whatsapp }] to find a transporter by phone or name when the sheet has no code
  * @returns { rows, problem } rows: [{ line, code, name, accountHolder, bankName, accountNumber, ifsc, error }]
  */
 export function readBankSheet(text, transporters) {
@@ -77,18 +78,24 @@ export function readBankSheet(text, transporters) {
   const cols = findColumns(table[0]);
   if (cols.accountNumber === undefined || cols.ifsc === undefined)
     return { rows: [], problem: 'The heading row needs "Account number" and "IFSC" columns.' };
-  if (cols.code === undefined && cols.name === undefined)
-    return { rows: [], problem: 'The heading row needs a "Code" or "Transporter" column.' };
+  if (cols.code === undefined && cols.name === undefined && cols.phone === undefined)
+    return { rows: [], problem: 'The heading row needs a "Code", "Transporter" or "Phone" column.' };
 
   const byName = new Map(transporters.map((t) => [nameKey(t.name), t]));
   const byCode = new Map(transporters.map((t) => [t.code, t]));
+  const last10 = (s) => String(s || '').replace(/\D/g, '').slice(-10);
+  const byPhone = new Map();
+  for (const t of transporters) for (const p of [t.mobile, t.whatsapp]) if (last10(p).length === 10) byPhone.set(last10(p), t);
   const seen = new Set();
   const cell = (r, role) => (cols[role] === undefined ? '' : String(r[cols[role]] ?? '').trim());
 
   const rows = table.slice(1).map((r, i) => {
     let code = cell(r, 'code').toUpperCase().replace(/\s+/g, '');
     const typedName = cell(r, 'name');
-    if (!/^TR\d+$/.test(code)) code = byName.get(nameKey(typedName))?.code || '';
+    if (!/^TR\d+$/.test(code)) {
+      const phone = last10(cell(r, 'phone'));
+      code = (phone.length === 10 && byPhone.get(phone)?.code) || byName.get(nameKey(typedName))?.code || '';
+    }
     const transporter = byCode.get(code);
     const accountNumber = cell(r, 'accountNumber').replace(/\s+/g, '');
     const ifsc = cell(r, 'ifsc').toUpperCase().replace(/\s+/g, '');
