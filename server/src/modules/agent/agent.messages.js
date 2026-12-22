@@ -276,6 +276,16 @@ const M = {
     params: (lang, r, rate) => [r.requirement_no, route(r, lang), money(rate), day(r.loading_date, lang)],
   },
 
+  /** The transporter said they have no truck (yet) after the rate was approved: acknowledge, don't ask again. */
+  vehicleLater: {
+    body: (lang) =>
+      pick(lang, {
+        ta: 'சரி 🙏 வண்டி ரெடியானதும் நம்பர் அனுப்புங்க.',
+        en: 'OK 🙏 Please send the truck number as soon as it is ready.',
+        te: 'సరే 🙏 వాహనం సిద్ధమైన వెంటనే నంబర్ పంపండి.',
+      }),
+  },
+
   askVehicle: {
     body: (lang) =>
       pick(lang, {
