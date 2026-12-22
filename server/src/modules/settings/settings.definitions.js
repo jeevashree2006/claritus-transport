@@ -62,7 +62,22 @@ export const SECTIONS = Object.freeze([
     title: 'WhatsApp chat',
     description: 'Who transporters are told to call when the AI agent can’t answer their question on WhatsApp.',
   },
+  {
+    key: 'dailyReport',
+    title: 'Daily report',
+    description: 'A PDF of the requirements created that day and the stage each one is at, sent to the MD on WhatsApp every day.',
+  },
 ]);
+
+/** Every half hour from 6:00 am to 11:00 pm, as { value: '19:00', label: '7:00 pm' }. */
+const REPORT_TIMES = Array.from({ length: 35 }, (_, i) => {
+  const hour = 6 + Math.floor(i / 2);
+  const minutes = i % 2 ? '30' : '00';
+  return {
+    value: `${String(hour).padStart(2, '0')}:${minutes}`,
+    label: `${hour % 12 || 12}:${minutes} ${hour < 12 ? 'am' : 'pm'}`,
+  };
+});
 
 export const SETTINGS = Object.freeze([
   // ---- Theme --------------------------------------------------------------
@@ -341,6 +356,32 @@ export const SETTINGS = Object.freeze([
     maxLength: 20,
     allowEmpty: true,
     default: '',
+  },
+
+  // ---- Daily report -------------------------------------------------------
+  {
+    key: 'dailyReport.mobile',
+    section: 'dailyReport',
+    label: 'MD’s WhatsApp number',
+    help: 'The report goes to this number. Leave it empty to stop the report.',
+    frd: 'Daily report',
+    usedBy: 'Daily report: who receives the PDF on WhatsApp',
+    type: 'text',
+    format: 'mobile',
+    maxLength: 20,
+    allowEmpty: true,
+    default: '',
+  },
+  {
+    key: 'dailyReport.time',
+    section: 'dailyReport',
+    label: 'Send at',
+    help: 'Covers requirements created from midnight until this time. If you save a time that has already passed today, today’s report goes straight away.',
+    frd: 'Daily report',
+    usedBy: 'Daily report: when the PDF is sent',
+    type: 'select',
+    options: REPORT_TIMES,
+    default: '19:00',
   },
 ]);
 

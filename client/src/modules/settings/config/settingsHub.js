@@ -86,6 +86,7 @@ export const SETTINGS_HUB = [
         icon: ChartColumnBig,
         tone: 'info',
         links: [
+          { section: 'dailyReport' },
           { label: 'Dashboard', path: '/dashboard', keywords: 'kpi overview' },
           { label: 'Success rate', path: '/success-rate', keywords: 'participation transporter performance' },
         ],

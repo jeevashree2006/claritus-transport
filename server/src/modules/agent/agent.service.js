@@ -15,6 +15,7 @@ import { logger } from '../../utils/logger.js';
 import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import * as requirements from '../requirements/requirements.service.js';
+import { applyReportStatus, sendDailyReportIfDue } from '../daily-report/daily-report.service.js';
 import { STAGE } from '../requirements/requirements.stages.js';
 import { loadSettlement } from '../requirements/requirements.settlement.js';
 import * as chat from './agent.chat.js';
@@ -449,7 +450,7 @@ const RANK = { queued: 0, sending: 1, sent: 2, delivered: 3, read: 4 };
 export async function applyStatusUpdate({ id, status, error }) {
   const [rows] = await pool.query("SELECT id, status FROM agent_messages WHERE wa_message_id = ? AND direction = 'out'", [id]);
   const m = rows[0];
-  if (!m) return;
+  if (!m) return applyReportStatus({ id, status, error }); // the daily report isn't part of a conversation
   if (status === 'failed') {
     await pool.query("UPDATE agent_messages SET status = 'failed', last_error = ?, status_at = NOW() WHERE id = ?", [
       String(error || 'WhatsApp could not deliver the message').slice(0, 300),
@@ -1500,6 +1501,7 @@ async function tick() {
         sendDueReminders,
         retryIncoming,
         sendQueued,
+        sendDailyReportIfDue,
       ]) {
         try {
           await step();

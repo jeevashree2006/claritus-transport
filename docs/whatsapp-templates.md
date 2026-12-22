@@ -221,6 +221,21 @@ Telugu (te)
 ```
 Quick replies: `📸 మళ్లీ పంపుతా`
 
+## 7. `daily_requirements_report` (setting `WHATSAPP_TEMPLATE_DAILY_REPORT`)
+
+The day's requirements as a PDF, sent to the MD (**Settings → Daily report**). English only, category Utility.
+**Header: Document** (upload any PDF as the sample). Variables: `{{1}}` date · `{{2}}` requirements today ·
+`{{3}}` in progress · `{{4}}` completed. No buttons.
+
+```
+Daily requirements report for {{1}}.
+Requirements today: {{2}}, in progress: {{3}}, completed: {{4}}.
+The attached PDF shows the stage of each requirement.
+```
+
+Until it is approved, the PDF goes as a normal document, which only arrives if the MD wrote to the business
+number in the last 24 hours.
+
 ---
 
 ## Who transporters are told to call

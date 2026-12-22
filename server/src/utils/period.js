@@ -42,6 +42,20 @@ function zonedMidnight(year, month, day, timeZone) {
   return new Date(guess.getTime() - zoneOffsetMinutes(guess, timeZone) * 60000);
 }
 
+/**
+ * The business day that contains `now`: { from: UTC instant of local midnight, date: 'YYYY-MM-DD', clock: 'HH:MM' }.
+ */
+export function dayRange(timeZone, now = new Date()) {
+  const { year, month, day } = zonedParts(now, timeZone);
+  const pad = (n) => String(n).padStart(2, '0');
+  const local = new Date(now.getTime() + zoneOffsetMinutes(now, timeZone) * 60000);
+  return {
+    from: zonedMidnight(year, month, day, timeZone),
+    date: `${year}-${pad(month)}-${pad(day)}`,
+    clock: `${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}`,
+  };
+}
+
 export function periodRange(period, { timeZone, fyStartMonth }, now = new Date()) {
   const { year, month, day } = zonedParts(now, timeZone);
   switch (period) {

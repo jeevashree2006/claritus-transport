@@ -184,6 +184,74 @@ export async function sendMessage({ to, body, kind, templateKind = kind, templat
   }
 }
 
+/** Uploads a PDF to WhatsApp and returns its media id. */
+async function uploadPdf(buffer, fileName) {
+  const { accessToken, phoneNumberId, apiVersion } = agentConfig.whatsapp;
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', 'application/pdf');
+  form.append('file', new Blob([buffer], { type: 'application/pdf' }), fileName);
+  let response;
+  try {
+    response = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form,
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch (error) {
+    throw new WhatsAppError(`Could not reach WhatsApp: ${error.message}`, { retryable: true });
+  }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body.id) {
+    const code = body.error?.code ?? null;
+    throw new WhatsAppError(`WhatsApp upload: ${body.error?.message || `HTTP ${response.status}`}`, {
+      code,
+      retryable: response.status >= 500 || response.status === 429 || RETRYABLE_CODES.has(code),
+    });
+  }
+  return body.id;
+}
+
+/**
+ * Sends a PDF. The English template `templateKind` (with a document header) is used first, because it arrives at
+ * any time; until Meta has that template, the PDF goes as a normal document, which only arrives when the person
+ * wrote to the business number in the last 24 hours (otherwise Meta reports the failure on the webhook).
+ * Returns { id, testMode, usedTemplate }.
+ */
+export async function sendDocument({ to, buffer, fileName, caption, templateKind, templateParams = [] }) {
+  const number = toWhatsAppNumber(to);
+  if (!/^\d{11,15}$/.test(number)) throw new WhatsAppError(`"${to}" is not a valid WhatsApp number.`);
+  if (isWhatsAppTestMode()) {
+    logger.info(`[agent:whatsapp:test] ${fileName} (${Math.ceil(buffer.length / 1024)} KB) to ${number}\n  ${caption.replace(/\n/g, '\n  ')}`);
+    return { id: `test-${crypto.randomUUID()}`, testMode: true, usedTemplate: false };
+  }
+  const document = { id: await uploadPdf(buffer, fileName), filename: fileName };
+  const template = agentConfig.whatsapp.templates[templateKind];
+  for (const code of ['en', 'en_US', 'en_GB']) {
+    try {
+      const id = await post({
+        to: number,
+        type: 'template',
+        template: {
+          name: template,
+          language: { code },
+          components: [
+            { type: 'header', parameters: [{ type: 'document', document }] },
+            { type: 'body', parameters: templateParams.map((text) => ({ type: 'text', text: String(text) })) },
+          ],
+        },
+      });
+      return { id, testMode: false, usedTemplate: true };
+    } catch (error) {
+      if (!(error instanceof WhatsAppError) || error.code !== TEMPLATE_MISSING) throw error;
+    }
+  }
+  logger.warn(`[agent:whatsapp] Template "${template}" is not in Meta yet: ${fileName} goes as a normal document, which needs a message from that person in the last 24 hours.`);
+  const id = await post({ to: number, type: 'document', document: { ...document, caption } });
+  return { id, testMode: false, usedTemplate: false };
+}
+
 /**
  * Downloads a photo/document a transporter sent (incoming message with a media id).
  * Meta gives a short-lived URL first, then the file itself; both need the access token.
