@@ -843,10 +843,21 @@ async function onTrip(base, body, tap, opts) {
       [text, read.summary, merged.vehicle_no, merged.driver_name, merged.driver_mobile, merged.reporting_at, c.id]
     );
     if (!changed && !c.vehicle_no && TYPED_NO.test(String(body || '').trim())) {
-      // "No / illa": they have no truck yet. Say so and wait, instead of asking for the truck number again.
-      await pool.query("UPDATE agent_contacts SET reply_summary = 'No truck yet: will send the number when ready' WHERE id = ?", [c.id]);
+      // "No / illa": they have no truck. Thank them and close the conversation (no more questions); the team is
+      // told in the history and on the dashboard to choose another transporter.
+      await pool.query(
+        "UPDATE agent_contacts SET status = 'declined', step = 'done', reply_summary = 'No truck available after the rate was approved', replied_at = COALESCE(replied_at, NOW()) WHERE id = ?",
+        [c.id]
+      );
+      await svc.addHistory(
+        pool,
+        r,
+        r.current_stage,
+        'agent_backed_out',
+        `${t.name} has no truck for this trip (WhatsApp: "${String(body).slice(0, 100)}"). Choose another transporter.`
+      );
       if (opts.silent) return;
-      return send(pool, { ...base, key: 'vehicleLater', kind: 'ack' });
+      return send(pool, { ...base, key: 'thanks', kind: 'ack' });
     }
     if (!changed && looksLikeQuestion(body)) {
       const [[a]] = await pool.query('SELECT approved_rate FROM requirement_rate_approvals WHERE requirement_id = ?', [r.id]);
