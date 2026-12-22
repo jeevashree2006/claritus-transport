@@ -700,7 +700,8 @@ const FIELD_LABELS = { vehicle_no: 'vehicle number', driver_name: 'driver name',
 
 /**
  * Books the vehicle through the Requirements module (same as "Book vehicle") once the approved
- * transporter has sent the vehicle number, driver name and driver mobile on WhatsApp. The booking is
+ * transporter has sent the vehicle number, driver name and driver mobile on WhatsApp, and
+ * AGENT_AUTO_BOOK_DELAY_MINUTES (20) have passed since the last detail came in. The booking is
  * stored in requirement_bookings and the requirement moves to Trip follow-up.
  */
 async function autoBookVehicles() {
@@ -710,7 +711,9 @@ async function autoBookVehicles() {
        JOIN transporters t ON t.id = c.transporter_id
       WHERE c.purpose = 'trip_details' AND c.status = 'replied' AND r.status = 'open' AND r.current_stage = ${STAGE.BOOKING}
         AND c.vehicle_no IS NOT NULL AND c.driver_name IS NOT NULL AND c.driver_mobile IS NOT NULL
-      LIMIT 20`
+        AND c.updated_at <= NOW() - INTERVAL ? MINUTE
+      LIMIT 20`,
+    [agentConfig.autoBookDelayMinutes]
   );
   for (const c of ready) {
     const r = await loadRequirement(pool, c.requirement_id);

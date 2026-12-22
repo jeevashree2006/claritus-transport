@@ -126,7 +126,7 @@ so restart it after any change. Never commit `.env`.
 | WhatsApp | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_API_VERSION`, `WHATSAPP_COUNTRY_CODE` | Leave the token and phone number ID empty for **test mode** |
 | Templates | `WHATSAPP_TEMPLATE_ENQUIRY`, `…_REMINDER`, `…_TRIP_DETAILS`, `…_POD_REQUEST`, `WHATSAPP_TEMPLATE_LANGUAGE` | Names of Meta-approved templates |
 | AI reader | `OPENROUTER_API_KEY` + `OPENROUTER_MODEL`, or `ANTHROPIC_API_KEY` + `AGENT_LLM_MODEL` | OpenRouter wins if both are set |
-| Agent rules | `AGENT_MIN_TRANSPORTERS`, `AGENT_MAX_TRANSPORTERS`, `AGENT_QUOTE_WINDOW_MINUTES`, `AGENT_REMINDER_AFTER_MINUTES`, `AGENT_MAX_REMINDERS`, `AGENT_TRIP_REMINDER_AFTER_MINUTES`, `AGENT_MIN_QUOTE_AMOUNT`, `AGENT_HIGH_QUOTE_FACTOR`, `AGENT_MANAGER_NAME`, `AGENT_MANAGER_MOBILE` | Defaults are sensible; see the comments in `.env.example` |
+| Agent rules | `AGENT_MIN_TRANSPORTERS`, `AGENT_MAX_TRANSPORTERS`, `AGENT_QUOTE_WINDOW_MINUTES`, `AGENT_REMINDER_AFTER_MINUTES`, `AGENT_MAX_REMINDERS`, `AGENT_TRIP_REMINDER_AFTER_MINUTES`, `AGENT_AUTO_BOOK_DELAY_MINUTES`, `AGENT_MIN_QUOTE_AMOUNT`, `AGENT_HIGH_QUOTE_FACTOR`, `AGENT_MANAGER_NAME`, `AGENT_MANAGER_MOBILE` | Defaults are sensible; see the comments in `.env.example` |
 
 **Test mode:** with `WHATSAPP_PHONE_NUMBER_ID` empty, nothing is sent to WhatsApp. Messages are
 still stored, and the AI agent panel on each requirement lets you type a transporter's reply or

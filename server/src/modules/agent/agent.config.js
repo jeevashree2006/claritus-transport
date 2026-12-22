@@ -77,6 +77,9 @@ export const agentConfig = {
   reminderAfterMinutes: int('AGENT_REMINDER_AFTER_MINUTES', 120),
   // After a rate is approved: no vehicle/driver details after this many minutes -> reminder (same max).
   tripReminderAfterMinutes: int('AGENT_TRIP_REMINDER_AFTER_MINUTES', 60),
+  // The vehicle is booked this many minutes after the transporter has sent every detail (vehicle, driver,
+  // time), so the team can still look at it. 0 = book at once.
+  autoBookDelayMinutes: int('AGENT_AUTO_BOOK_DELAY_MINUTES', 20),
   maxReminders: int('AGENT_MAX_REMINDERS', 2),
   workerIntervalSeconds: Math.max(int('AGENT_WORKER_INTERVAL_SECONDS', 5), 2),
   // AGENT_WORKER=off: this server never sends WhatsApp or runs the agent's background steps.
