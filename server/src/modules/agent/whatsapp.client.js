@@ -172,14 +172,15 @@ export async function sendMessage({ to, body, kind, templateKind = kind, templat
     const id = await sendTemplate();
     return { id, testMode: false, usedTemplate: true };
   } catch (error) {
-    // Template not created/approved yet (132001): send the chat message instead. It is delivered when the
-    // transporter wrote to the business number in the last 24 hours (the app may not know that while
-    // the webhook isn't connected); otherwise Meta reports the failure later on the webhook.
+    // Template missing for this language (132001). Outside the 24-hour window a plain chat message can't be
+    // delivered (Meta fails it later with 131047), so it is not sent: the message is reported as failed with the
+    // reason, and the transporter gets nothing half-sent.
     if (!(error instanceof WhatsAppError) || error.code !== TEMPLATE_MISSING) throw error;
-    logger.warn(`[agent:whatsapp] Template "${template}" (${languageCodes.join('/')}) is not available (${error.message}); sending ${kind} as a chat message.`);
-    const id = await sendChat();
-    // Meta accepts the message even when it can't be delivered; only the webhook says whether it arrived.
-    return { id, testMode: false, usedTemplate: false, unconfirmed: true };
+    logger.error(`[agent:whatsapp] Template "${template}" (${languageCodes.join('/')}) was not found by Meta (${error.message}). Nothing was sent for ${kind}.`);
+    throw new WhatsAppError(
+      `The WhatsApp template "${template}" (${languageCodes.join('/')}) was not found in Meta, so the ${kind} message was not sent. Check the template name and language in WhatsApp Manager.`,
+      { retryable: false, code: TEMPLATE_MISSING }
+    );
   }
 }
 
