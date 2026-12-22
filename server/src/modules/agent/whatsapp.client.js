@@ -129,18 +129,35 @@ export async function sendMessage({ to, body, kind, templateKind = kind, templat
   // The bilingual language question is registered in English; everything else in the transporter's language.
   const templateLanguage = templateKind !== 'language' && (lang === 'ta' || lang === 'te') ? lang : agentConfig.whatsapp.templateLanguage;
   const hasTemplate = Boolean(template && templateParams);
-  const sendTemplate = () =>
+  // Meta files an English template as "en" or as "en_US" / "en_GB" depending on how it was created, and answers
+  // 132001 when the code doesn't match, so the other English codes are tried before giving up.
+  const languageCodes = templateLanguage === 'en' ? ['en', 'en_US', 'en_GB'] : [templateLanguage];
+  const sendTemplateIn = (code) =>
     post({
       to: number,
       type: 'template',
       template: {
         name: template,
-        language: { code: templateLanguage },
+        language: { code },
         components: templateParams.length
           ? [{ type: 'body', parameters: templateParams.map((text) => ({ type: 'text', text: String(text) })) }]
           : [],
       },
     });
+  const sendTemplate = async () => {
+    let lastError;
+    for (const code of languageCodes) {
+      try {
+        const id = await sendTemplateIn(code);
+        if (code !== templateLanguage) logger.info(`[agent:whatsapp] Template "${template}" was found as "${code}"; set WHATSAPP_TEMPLATE_LANGUAGE=${code} to use it first.`);
+        return id;
+      } catch (error) {
+        if (!(error instanceof WhatsAppError) || error.code !== TEMPLATE_MISSING) throw error;
+        lastError = error;
+      }
+    }
+    throw lastError;
+  };
   const sendChat = () => post({ to: number, ...chatPayload(body, interactive) });
 
   if (withinWindow || !hasTemplate) {
@@ -159,7 +176,7 @@ export async function sendMessage({ to, body, kind, templateKind = kind, templat
     // transporter wrote to the business number in the last 24 hours (the app may not know that while
     // the webhook isn't connected); otherwise Meta reports the failure later on the webhook.
     if (!(error instanceof WhatsAppError) || error.code !== TEMPLATE_MISSING) throw error;
-    logger.warn(`[agent:whatsapp] Template "${template}" (${templateLanguage}) is not available yet; sending ${kind} as a chat message.`);
+    logger.warn(`[agent:whatsapp] Template "${template}" (${languageCodes.join('/')}) is not available (${error.message}); sending ${kind} as a chat message.`);
     const id = await sendChat();
     // Meta accepts the message even when it can't be delivered; only the webhook says whether it arrived.
     return { id, testMode: false, usedTemplate: false, unconfirmed: true };
