@@ -69,6 +69,7 @@ export function readerContext(r) {
     route: `${routeOf(r)}${r.distance_km ? ` (${r.distance_km} km)` : ''}`,
     material: r.material,
     quantity: tonnes(r.quantity_tonnes),
+    quantityTonnes: Number(r.quantity_tonnes),
     vehicle: r.vehicleName,
     loadingDate: sqlDate(r.loading_date),
     today: sqlDate(new Date()),
@@ -807,10 +808,10 @@ export async function remindNow(ref) {
 
 // A rate waiting for the transporter to confirm it (far too high) is not clear yet either; a withdrawn one never is.
 const isClearQuote = (c) =>
-  c.status !== 'declined' && c.quote_amount !== null && Number(c.quote_amount) >= agentConfig.minQuoteAmount && c.step !== 'confirm_high';
+  c.status !== 'declined' && c.quote_amount !== null && Number(c.quote_amount) >= agentConfig.minQuoteAmount && !['confirm_high', 'confirm_ton'].includes(c.step);
 // The same test in SQL (on agent_contacts c), so requirements that can't be saved yet don't fill the batch.
 const CLEAR_QUOTE_SQL = `(c.status <> 'declined' AND c.quote_amount IS NOT NULL AND c.quote_amount >= ${Number(agentConfig.minQuoteAmount) || 0}
-   AND COALESCE(c.step, '') <> 'confirm_high')`;
+   AND COALESCE(c.step, '') NOT IN ('confirm_high', 'confirm_ton'))`;
 const hasAnswered = (c) => isClearQuote(c) || c.status === 'declined';
 
 /**
@@ -1607,7 +1608,7 @@ export async function getAgentView(ref) {
       vehicleAvailable: c.vehicle_available === null ? null : Boolean(c.vehicle_available),
       state:
         c.quote_amount !== null
-          ? Number(c.quote_amount) < agentConfig.minQuoteAmount || c.step === 'confirm_high'
+          ? Number(c.quote_amount) < agentConfig.minQuoteAmount || ['confirm_high', 'confirm_ton'].includes(c.step)
             ? 'check' // amount too low to be a full-trip rate: the admin should confirm it
             : 'quoted'
           : c.status === 'declined'

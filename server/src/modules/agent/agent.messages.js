@@ -246,6 +246,26 @@ const M = {
     }),
   },
 
+  /** They quoted per tonne (or a figure that looks like it): show the working and ask if the total is final. */
+  confirmPerTon: {
+    body: (lang, r, total, rate, tonnes) => {
+      const sum = `${tonnes} × ${money(rate)} = ${money(total)}`;
+      return pick(lang, {
+        ta: `ஒரு டன் ${money(rate)}-னு எடுத்துக்கிட்டோம்.\n${sum} (${tonnes} டன் லோடு)\n\nஇந்த மொத்த தொகை final தானா?`,
+        en: `We read ${money(rate)} as the rate per tonne.\n${sum} (${tonnes} tonne load)\n\nIs this total final?`,
+        te: `ఒక టన్నుకు ${money(rate)} అని తీసుకున్నాం.\n${sum} (${tonnes} టన్నుల లోడ్)\n\nఈ మొత్తం ఫైనలేనా?`,
+      });
+    },
+    interactive: (lang, r, total, rate, tonnes, guessed) => ({
+      buttons: [
+        { id: `amt_yes_${total}`, title: `👍 ${pick(lang, { ta: 'ஆமா', en: 'Yes', te: 'అవును' })}, ${money(total)}` },
+        btn('amt_change', lang),
+        // Only when they never said "per tonne": the figure may be the whole-trip rate after all.
+        ...(guessed ? [{ id: `rate_${rate}`, title: `${pick(lang, { ta: 'மொத்தமே', en: 'Total is', te: 'మొత్తమే' })} ${money(rate)}` }] : []),
+      ],
+    }),
+  },
+
   declined: {
     body: (lang) =>
       pick(lang, {

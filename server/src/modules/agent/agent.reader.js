@@ -162,11 +162,12 @@ const QUOTE_SCHEMA = {
       enum: ['quote', 'decline', 'question', 'other'],
       description: 'quote = gives a rate; decline = no vehicle / not interested; question = asks something back',
     },
-    amount: { type: 'number', description: 'Total rate in rupees for the whole trip; 0 when no rate is given' },
+    amount: { type: 'number', description: 'Total rate in rupees for the whole trip; 0 when no rate is given or the rate is per tonne' },
+    per_tonne_rate: { type: 'number', description: 'Rate in rupees for ONE tonne, when that is what they quoted; otherwise 0' },
     vehicle_available: { type: 'string', enum: ['yes', 'no', 'unknown'] },
     summary: { type: 'string', description: 'One short sentence in English for the coordinator' },
   },
-  required: ['intent', 'amount', 'vehicle_available', 'summary'],
+  required: ['intent', 'amount', 'per_tonne_rate', 'vehicle_available', 'summary'],
   additionalProperties: false,
 };
 
@@ -241,7 +242,48 @@ export function ruleQuote(text) {
   };
 }
 
+// "One Ton1350", "per ton 1350", "1350/ton", "1350 pmt", "ton ku 1350", "ஒரு டன் 1350": a rate for ONE tonne.
+// A marker is required, so "23 ton 31000" stays a whole-trip rate.
+const TON = String.raw`(?:tonn?(?:e)?s?|m\.?t|டன்|టన్ను?)`;
+const RUPEES = String.raw`(?:₹|rs\.?|inr)?`;
+const NUM = String.raw`(\d{1,2},\d{3}|\d+(?:\.\d+)?)\s*(k\b)?`;
+const PER_TON = [
+  // marker, then the number: "per ton 1350", "permt-1350"
+  new RegExp(String.raw`(?:(?<![a-z\d.])(?:per|one|1|oru|each|a)[\s.]*(?:metric\s*)?${TON}|(?<![a-z])p\.?m\.?t|ஒரு\s*டன்\S*|(?<![a-z])ton(?:ne)?\s*ku|டன்னுக்கு|టన్నుకు)[\s.:=-]*${RUPEES}\s*${NUM}`, 'i'),
+  // number, then the marker: "1350/ton", "1325.permt", "1350 per m.t"
+  new RegExp(String.raw`(?<![\d,.])${NUM}\s*(?:rs\.?|rupees|₹|\/-)?[\s.,-]*(?:(?:\/|per|a\b)[\s.]*(?:metric\s*)?${TON}|p\.?m\.?t)(?![a-z])`, 'i'),
+];
+
+/**
+ * The whole-trip rate when the latest rate they wrote is per tonne (rate x the load's tonnes); null otherwise.
+ * Lines are read newest first: a later whole-trip amount replaces an earlier per-tonne one.
+ */
+export function perTonQuote(text, quantityTonnes) {
+  const tonnage = Number(quantityTonnes);
+  if (!(tonnage > 0)) return null;
+  for (const line of String(text || '').split(/\r?\n/).reverse()) {
+    const m = PER_TON[0].exec(line) || PER_TON[1].exec(line);
+    const rate = m ? Number(m[1].replace(/,/g, '')) * (m[2] ? 1000 : 1) : 0;
+    if (rate >= 100 && rate <= 20000) {
+      const amount = Math.round(rate * tonnage);
+      const inr = (n) => `₹${n.toLocaleString('en-IN')}`;
+      return {
+        intent: 'quote',
+        amount,
+        vehicleAvailable: true,
+        summary: `Quoted ${inr(rate)} per tonne x ${tonnage} t = ${inr(amount)}`,
+        source: 'rules',
+        perTon: { rate, tonnes: tonnage },
+      };
+    }
+    if (ruleQuote(line).amount) return null;
+  }
+  return null;
+}
+
 export async function readQuote(text, ctx) {
+  const perTon = perTonQuote(text, ctx.quantityTonnes);
+  if (perTon) return perTon;
   if (!isLlmEnabled()) return ruleQuote(text);
   try {
     const out = await askLLM(
@@ -250,8 +292,14 @@ export async function readQuote(text, ctx) {
         'What is their answer? If they gave several rates, use the latest one.',
       QUOTE_SCHEMA
     );
-    const amount = out.amount > 0 && out.amount <= 10000000 ? Math.round(out.amount) : 0;
+    // A per-tonne rate worded in a way the rules above don't know: the total is worked out here, not by the model.
+    const tonnage = Number(ctx.quantityTonnes);
+    const rate = Number(out.per_tonne_rate);
+    const perTon = tonnage > 0 && rate >= 100 && rate <= 20000 ? { rate, tonnes: tonnage } : null;
+    const total = perTon ? Math.round(rate * tonnage) : out.amount;
+    const amount = total > 0 && total <= 10000000 ? Math.round(total) : 0;
     return {
+      perTon,
       intent: amount ? 'quote' : out.intent === 'quote' ? 'other' : out.intent,
       amount,
       vehicleAvailable: out.vehicle_available === 'yes' ? true : out.vehicle_available === 'no' ? false : null,

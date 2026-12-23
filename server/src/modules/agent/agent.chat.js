@@ -5,7 +5,7 @@
  * passed to the manager whose number is set in Settings > WhatsApp chat (agent.answer.js).
  *
  * Conversation steps (agent_contacts.step)
- *   quote:         language -> enquiry -> rate | rate_typing | confirm_amount | confirm_high -> done
+ *   quote:         language -> enquiry -> rate | rate_typing | confirm_amount | confirm_high | confirm_ton -> done
  *   trip_details:  vehicle -> driver | driver_name -> driver_phone -> time | time_typing -> confirm -> done
  *
  * Stage changes still go through the Requirements module's functions (via agent.service.js), so the
@@ -244,7 +244,7 @@ function typedTap(c, body) {
       if (TYPED_CHANGE.test(s) || TYPED_NO.test(s)) return 'amt_change';
       if (TYPED_YES.test(s)) return `amt_yes_${Math.round(Number(c.quote_amount) * 1000)}`;
     }
-    if (step === 'confirm_high' && c.quote_amount) {
+    if ((step === 'confirm_high' || step === 'confirm_ton') && c.quote_amount) {
       if (TYPED_CHANGE.test(s) || TYPED_NO.test(s)) return 'amt_change';
       if (TYPED_YES.test(s)) return `amt_yes_${Math.round(Number(c.quote_amount))}`;
     }
@@ -264,6 +264,7 @@ async function resendStep({ c, r, t, lang }) {
     if (c.step === 'rate' || c.step === 'rate_typing') return send(pool, { ...base, key: 'rateAsk', args: [r] });
     if (c.step === 'confirm_amount' && c.quote_amount) return send(pool, { ...base, key: 'confirmAmount', args: [r, Number(c.quote_amount)] });
     if (c.step === 'confirm_high' && c.quote_amount) return send(pool, { ...base, key: 'confirmHigh', args: [r, Number(c.quote_amount)] });
+    if (c.step === 'confirm_ton' && c.quote_amount) return sendPerTon(base, Number(c.quote_amount));
     return send(pool, { ...base, key: 'enquiry', args: [r, greetName(t)], kind: 'enquiry' });
   }
   if (r.current_stage === STAGE.BOOKING && c.status !== 'replied') return askTripStep(c, r, t, lang);
@@ -463,6 +464,27 @@ async function askHighQuote(base, amount, limit, opts) {
   if (!opts.silent) await send(pool, { ...base, key: 'confirmHigh', args: [r, amount] });
 }
 
+/** "23 x 1,325 = 30,475 - is that final?" Without `rate`, it is worked back from the total. */
+function sendPerTon(base, total, rate, guessed = false) {
+  const tonnes = Number(base.r.quantity_tonnes);
+  return send(pool, { ...base, key: 'confirmPerTon', args: [base.r, total, rate || Math.round(total / tonnes), tonnes, guessed] });
+}
+
+/** A per-tonne rate is saved as a total only after the transporter says it is right. */
+async function askPerTon(base, { rate, tonnes }, guessed, opts) {
+  const { c, r, t } = base;
+  const total = Math.round(rate * tonnes);
+  await pool.query("UPDATE agent_contacts SET quote_amount = ?, status = 'replied', step = 'confirm_ton', last_asked_at = NOW() WHERE id = ?", [total, c.id]);
+  await svc.addHistory(
+    pool,
+    r,
+    STAGE.QUOTATIONS,
+    'agent_quote_per_ton',
+    `${t.name} wrote ${money(rate)} on WhatsApp, ${guessed ? 'looks like' : 'as'} a per-tonne rate: ${tonnes} t x ${money(rate)} = ${money(total)}, asked them to confirm`
+  );
+  if (!opts.silent) await sendPerTon(base, total, rate, guessed);
+}
+
 async function onQuote(base, body, tap, opts) {
   const { c, r, t } = base;
   // A late tap on an old enquiry once the rates are past: nothing to do.
@@ -483,17 +505,17 @@ async function onQuote(base, body, tap, opts) {
   if (id === 'call_me') return callMe(base, '', 'asked for a call');
   if (id === 'rate_other' || id === 'amt_change') {
     // "No, change it" on a too-high rate: drop it so it can't be saved before the new one comes.
-    if (id === 'amt_change' && c.step === 'confirm_high') await pool.query('UPDATE agent_contacts SET quote_amount = NULL WHERE id = ?', [c.id]);
+    if (id === 'amt_change' && ['confirm_high', 'confirm_ton'].includes(c.step)) await pool.query('UPDATE agent_contacts SET quote_amount = NULL WHERE id = ?', [c.id]);
     await setStep(c.id, 'rate_typing');
     return send(pool, { ...base, key: 'rateType', args: [r] });
   }
   const picked = /^(rate|amt_yes)_(\d+)$/.exec(id);
   // An old "Yes, ₹56,000" from an earlier question (the amount was typed again since): ignore it.
-  if (picked && id.startsWith('amt_yes_') && !['confirm_amount', 'confirm_high'].includes(c.step)) return;
+  if (picked && id.startsWith('amt_yes_') && !['confirm_amount', 'confirm_high', 'confirm_ton'].includes(c.step)) return;
   if (picked) {
     const value = Number(picked[2]);
     // "Yes, ₹56,000" on an unclear amount: still ask if that is far above the usual rate.
-    if (id.startsWith('amt_yes_') && c.step === 'confirm_amount') {
+    if (id.startsWith('amt_yes_') && ['confirm_amount', 'confirm_ton'].includes(c.step)) {
       const limit = await highQuoteLimit(r);
       if (limit && value > limit) return askHighQuote(base, value, limit, opts);
     }
@@ -509,7 +531,7 @@ async function onQuote(base, body, tap, opts) {
   let amount = read.amount > 0 ? read.amount : short && Number(short[1]) > 0 ? Number(short[1]) : null;
   // After a decline the old rate is still in the conversation: only an amount in this message brings them back.
   if (amount && c.status === 'declined' && !short) {
-    const own = read.source === 'rules' ? ruleQuote(body) : await readQuote(String(body || ''), svc.readerContext(r));
+    const own = await readQuote(String(body || ''), svc.readerContext(r));
     amount = own.amount > 0 ? own.amount : null;
   }
   await pool.query(
@@ -527,17 +549,23 @@ async function onQuote(base, body, tap, opts) {
   // Retyping the amount we asked about ("yes 800000", "56") confirms it.
   if (
     sameAsStored &&
-    (c.step === 'confirm_high' || c.step === 'confirm_amount') &&
+    ['confirm_high', 'confirm_amount', 'confirm_ton'].includes(c.step) &&
     String(body).replace(/[\s,]/g, '').includes(String(amount))
   ) {
     if (opts.silent) return;
-    if (c.step === 'confirm_high') return setQuote(base, amount, 'confirmed');
+    if (c.step !== 'confirm_amount') return setQuote(base, amount, 'confirmed');
     const full = amount * 1000;
     const limit = await highQuoteLimit(r);
     if (limit && full > limit) return askHighQuote(base, full, limit, opts);
     return setQuote(base, full, 'confirmed');
   }
+  // They repeated the per-tonne rate instead of saying yes: ask again.
+  if (sameAsStored && c.step === 'confirm_ton' && read.perTon && /\d/.test(body)) return opts.silent ? undefined : sendPerTon(base, amount, read.perTon.rate);
   if (amount && !sameAsStored) {
+    if (read.perTon) return askPerTon(base, read.perTon, false, opts);
+    // "1325" for a whole lorry load is far more likely a per-tonne rate: ask, never assume.
+    const tonnes = Number(r.quantity_tonnes);
+    if (amount >= 500 && amount < 5000 && tonnes >= 3) return askPerTon(base, { rate: amount, tonnes }, true, opts);
     if (amount < agentConfig.minQuoteAmount) {
       // "56" for a full trip is almost certainly ₹56,000: don't rank it, ask with buttons.
       await pool.query("UPDATE agent_contacts SET quote_amount = ?, status = 'replied', step = 'confirm_amount', last_asked_at = NOW() WHERE id = ?", [
