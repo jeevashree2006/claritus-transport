@@ -35,7 +35,7 @@ export const tokenStorage = {
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
-  timeout: 15000,
+  timeout: 30000, // the live server is sometimes slow to answer for several seconds
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -47,9 +47,21 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * A read that got no answer (timeout or dropped connection) is safe to ask for once more.
+ * Saves and uploads are never repeated. Calls with their own timeout (file exports) are left alone.
+ */
+function canRetry(error) {
+  const config = error.config;
+  if (!config || config.retried || config.method !== 'get' || config.timeout !== api.defaults.timeout) return false;
+  return !error.response && (error.code === 'ECONNABORTED' || error.code === 'ERR_NETWORK');
+}
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (canRetry(error)) return api({ ...error.config, retried: true });
+
     const status = error.response?.status;
     const isLoginRequest = error.config?.url?.includes('/auth/login');
 
