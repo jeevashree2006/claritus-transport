@@ -72,8 +72,6 @@ export const agentConfig = {
   // transporter has answered, or this many minutes after the enquiry - whichever comes first.
   quoteWindowMinutes: int('AGENT_QUOTE_WINDOW_MINUTES', 60),
 
-  minTransporters: int('AGENT_MIN_TRANSPORTERS', 4),
-  maxTransporters: int('AGENT_MAX_TRANSPORTERS', 5),
   // No reply after this many minutes -> reminder; at most `maxReminders` reminders per transporter.
   reminderAfterMinutes: int('AGENT_REMINDER_AFTER_MINUTES', 120),
   // After a rate is approved: no vehicle/driver details after this many minutes -> reminder (same max).
