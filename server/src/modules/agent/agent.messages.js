@@ -47,6 +47,11 @@ const PLACES_TA = {
   visakhapatnam: 'விசாகப்பட்டினம்',
   mumbai: 'மும்பை',
   pune: 'புனே',
+  tirunelveli: 'திருநெல்வேலி',
+  kerala: 'கேரளா',
+  'electronic city (blr)': 'எலக்ட்ரானிக் சிட்டி (BLR)',
+  'hoskote (blr)': 'ஹோஸ்கோட் (BLR)',
+  'nelamangala (blr)': 'நெலமங்களா (BLR)',
 };
 
 // Telugu names of the same cities.
@@ -62,6 +67,11 @@ const PLACES_TE = {
   visakhapatnam: 'విశాఖపట్నం',
   mumbai: 'ముంబై',
   pune: 'పూణే',
+  tirunelveli: 'తిరునెల్వేలి',
+  kerala: 'కేరళ',
+  'electronic city (blr)': 'ఎలక్ట్రానిక్ సిటీ (BLR)',
+  'hoskote (blr)': 'హోస్కోటే (BLR)',
+  'nelamangala (blr)': 'నెలమంగళ (BLR)',
 };
 
 const pad2 = (n) => String(n).padStart(2, '0');
