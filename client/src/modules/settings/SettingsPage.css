@@ -675,3 +675,16 @@
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
+
+/* Reminder calls: number, language and button of the test call */
+.settings-test-call {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+  margin-bottom: var(--space-3);
+}
+.settings-test-call__help {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+}

@@ -10,6 +10,7 @@ import { UNSAFE_NavigationContext, useSearchParams } from 'react-router-dom';
 import { RotateCcw } from 'lucide-react';
 import { Alert, Button, Loader, Modal, PageHeader } from '../../components/ui-kit';
 import { getErrorMessage } from '../../services/api';
+import CallsOverview from './components/CallsOverview';
 import SectionCard from './components/SectionCard';
 import SettingsHub from './components/SettingsHub';
 import SettingsNav from './components/SettingsNav';
@@ -221,6 +222,7 @@ export default function SettingsPage() {
             {notice.text}
           </Alert>
         )}
+        {active.key === 'calls' && <CallsOverview version={active} />}
         <SectionCard
           key={active.key}
           section={active}

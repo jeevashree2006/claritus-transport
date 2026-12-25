@@ -8,6 +8,7 @@ import { Alert, Badge, Button, Card, Loader, PageHeader } from '../../components
 import { getErrorMessage } from '../../services/api';
 import { formatDate, formatDateTime, formatMoney, formatNumber, formatTonnes } from '../requirements/utils/format';
 import { agentWorkflowService } from './agentWorkflowService';
+import CallsCard from './CallsCard';
 
 const OWNER = {
   agent: { label: 'AI agent', icon: Bot },
@@ -260,6 +261,9 @@ export default function WorkflowDetail({ requirementRef, nav }) {
               </ul>
             </Card>
           )}
+
+          {/* Administrator only: the server leaves the calls out for the Managing Director. */}
+          {wf.calls && <CallsCard calls={wf.calls} onChanged={() => setReloadKey((k) => k + 1)} />}
 
           <Card title={`WhatsApp conversation (${wf.messages.length})`} icon={MessageCircle}>
             <Conversation messages={wf.messages} />

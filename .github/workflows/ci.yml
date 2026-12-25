@@ -77,6 +77,7 @@ jobs:
       - run: npm ci && npm ci --prefix server && npm ci --prefix client
       - run: npx playwright install --with-deps chromium
       - run: npm run db:setup
+      - run: npm run test:calls --prefix server
       - name: Start the API and the web app
         run: |
           (cd server && node src/server.js > ../api.log 2>&1 &)

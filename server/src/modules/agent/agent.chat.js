@@ -54,7 +54,7 @@ export async function langOf(transporterId, db = pool) {
   return p?.language || DEFAULT_LANG;
 }
 
-async function setLang(transporterId, lang) {
+export async function setLang(transporterId, lang) {
   await pool.query(
     `INSERT INTO agent_transporter_prefs (transporter_id, language, chosen_at) VALUES (?, ?, NOW())
      ON DUPLICATE KEY UPDATE language = VALUES(language), chosen_at = NOW()`,
@@ -352,6 +352,18 @@ export async function openQuoteConversation(conn, { contactId, r, transporterId 
     [t.id]
   );
   await conn.query("UPDATE agent_contacts SET step = 'language' WHERE id = ?", [contactId]);
+}
+
+/**
+ * After an answered reminder call (agent.calls.js): the enquiry again, in the language used on the call, unless they
+ * answered meanwhile. A chat still waiting for a language moves on to the enquiry.
+ */
+export async function sendEnquiryAfterCall(conn, { contactId, r, lang }) {
+  const [[c]] = await conn.query("SELECT * FROM agent_contacts WHERE id = ? AND status = 'waiting' AND replied_at IS NULL FOR UPDATE", [contactId]);
+  if (!c || r.status !== 'open' || r.current_stage !== STAGE.QUOTATIONS) return;
+  const t = await transporterRow(c.transporter_id, conn);
+  await send(conn, { c, r, t, key: 'enquiry', lang, args: [r, greetName(t)], kind: 'enquiry' });
+  await conn.query("UPDATE agent_contacts SET step = 'enquiry', last_asked_at = NOW() WHERE id = ?", [c.id]);
 }
 
 async function setQuote(base, amount, how) {

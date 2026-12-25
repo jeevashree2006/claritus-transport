@@ -71,6 +71,7 @@ export const SETTINGS_HUB = [
         tone: 'primary',
         links: [
           { section: 'whatsapp' },
+          { section: 'calls' },
           { label: 'Agent workflow', path: '/agent-workflow', keywords: 'ai agent whatsapp quotes' },
         ],
       },

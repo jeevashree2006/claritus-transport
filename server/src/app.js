@@ -11,6 +11,7 @@ import { env, isProduction } from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { logger } from './utils/logger.js';
 import agentRoutes, { mountAgent } from './modules/agent/agent.routes.js';
+import voiceWebhook from './modules/agent/voice.webhook.js';
 import agentWorkflowRoutes from './modules/agent-workflow/agent-workflow.routes.js';
 import auditLogRoutes from './modules/audit-logs/audit-logs.routes.js';
 import authRoutes from './modules/auth/auth.routes.js';
@@ -69,6 +70,7 @@ app.use('/api/audit-logs', auditLogRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/success-rate', successRateRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/voice/plivo', voiceWebhook); // reminder calls: Plivo asks here what to play
 app.use('/api/agent', agentRoutes);
 app.use('/api/agent-workflow', agentWorkflowRoutes);
 

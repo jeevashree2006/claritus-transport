@@ -18,6 +18,7 @@ import * as requirements from '../requirements/requirements.service.js';
 import { applyReportStatus, sendDailyReportIfDue } from '../daily-report/daily-report.service.js';
 import { STAGE } from '../requirements/requirements.stages.js';
 import { loadSettlement } from '../requirements/requirements.settlement.js';
+import { followUpCalls, placeDueCalls } from './agent.calls.js';
 import * as chat from './agent.chat.js';
 import { agentConfig, isLlmEnabled, isWhatsAppTestMode, llmLabel, llmShortLabel } from './agent.config.js';
 import { choicesOf } from './agent.messages.js';
@@ -1499,7 +1500,9 @@ async function tick() {
         requestTripDetails,
         autoBookVehicles,
         requestPods,
+        followUpCalls, // before the reminders, so nobody gets both at once
         sendDueReminders,
+        placeDueCalls,
         retryIncoming,
         sendQueued,
         sendDailyReportIfDue,

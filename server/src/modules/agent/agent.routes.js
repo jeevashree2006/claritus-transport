@@ -15,6 +15,7 @@ import { authenticate, authorize } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { AppError } from '../../utils/AppError.js';
 import { sendSuccess } from '../../utils/response.js';
+import * as calls from './agent.calls.js';
 import { agentConfig } from './agent.config.js';
 import * as agent from './agent.service.js';
 import { vetRequirement } from './agent.vetting.js';
@@ -244,6 +245,47 @@ router.post(
     if (!Number.isInteger(transporterId) || transporterId <= 0) throw new AppError('Choose a transporter.', 400);
     if (!text || text.length > 1000) throw new AppError('Type the reply (up to 1000 characters).', 400);
     return view(res, await agent.simulateReply(req.params.ref, { transporterId, text }), 'Reply received.');
+  })
+);
+
+/* ---- reminder calls ---- */
+
+const idParam = (req, what) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new AppError(`${what} not found.`, 404);
+  return id;
+};
+
+router.get('/calls/overview', asyncHandler(async (_req, res) => sendSuccess(res, { data: { calls: await calls.callsOverview() } })));
+
+router.get(
+  '/transporters/:id/calls',
+  asyncHandler(async (req, res) => sendSuccess(res, { data: { permission: await calls.getPermission(idParam(req, 'Transporter')) } }))
+);
+
+router.put(
+  '/transporters/:id/calls',
+  asyncHandler(async (req, res) => {
+    const permission = await calls.setPermission(idParam(req, 'Transporter'), req.body || {}, req);
+    return sendSuccess(res, { data: { permission }, message: permission.allowed ? 'Reminder calls allowed.' : 'Reminder calls stopped.' });
+  })
+);
+
+// Really calls the number: { mobile, lang }
+router.post(
+  '/calls/test',
+  asyncHandler(async (req, res) => {
+    await calls.placeTestCall({ mobile: req.body?.mobile, lang: String(req.body?.lang || '') }, req);
+    return sendSuccess(res, { message: 'Calling now. The phone should ring within a minute.' });
+  })
+);
+
+// Test mode only: { action: 'open' | 'key' | 'hang_up' | 'not_answered' | 'busy' | 'failed', key }
+router.post(
+  '/calls/:id/simulate',
+  asyncHandler(async (req, res) => {
+    const heard = await calls.simulateCall(idParam(req, 'Call'), { action: String(req.body?.action || ''), key: String(req.body?.key ?? '') });
+    return sendSuccess(res, { data: { heard } });
   })
 );
 

@@ -8,6 +8,7 @@ import { ArrowLeft, BarChart3, Contact, IndianRupee, Pencil, Power, Route, Truck
 import { Alert, Button, Card, EmptyState, Loader, Modal, PageHeader, StatCard, Table } from '../../../components/ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import BankDetailsCard from '../components/BankDetailsCard';
+import CallPermissionCard from '../components/CallPermissionCard';
 import { ActiveBadge } from '../components/StatusBadges';
 import TransporterFormModal from '../components/TransporterFormModal';
 import TransporterHistory from '../components/TransporterHistory';
@@ -164,6 +165,7 @@ export default function TransporterDetail({ transporterRef, nav }) {
               </dl>
             </div>
           </Card>
+          <CallPermissionCard transporterId={transporter.id} />
           <BankDetailsCard transporter={transporter} onChanged={applyUpdate} />
         </div>
 

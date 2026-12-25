@@ -63,6 +63,11 @@ export const SECTIONS = Object.freeze([
     description: 'Who transporters are told to call when the AI agent can’t answer their question on WhatsApp.',
   },
   {
+    key: 'calls',
+    title: 'Reminder calls',
+    description: 'Phones a transporter who has not answered a load enquiry on WhatsApp, and sends the enquiry again after the call. Only transporters marked as agreed on their page are called.',
+  },
+  {
     key: 'dailyReport',
     title: 'Daily report',
     description: 'A PDF of the requirements created that day and the stage each one is at, sent to the MD on WhatsApp every day.',
@@ -70,7 +75,7 @@ export const SECTIONS = Object.freeze([
 ]);
 
 /** Every half hour from 6:00 am to 11:00 pm, as { value: '19:00', label: '7:00 pm' }. */
-const REPORT_TIMES = Array.from({ length: 35 }, (_, i) => {
+const HALF_HOURS = Array.from({ length: 35 }, (_, i) => {
   const hour = 6 + Math.floor(i / 2);
   const minutes = i % 2 ? '30' : '00';
   return {
@@ -358,6 +363,112 @@ export const SETTINGS = Object.freeze([
     default: '',
   },
 
+  // ---- Reminder calls (AI agent) -------------------------------------------
+  {
+    key: 'calls.enabled',
+    section: 'calls',
+    tbc: true,
+    usedBy: 'AI agent: automated reminder calls',
+    label: 'Call transporters automatically',
+    help: 'Off: nobody is called and WhatsApp works as before.',
+    frd: 'FR-TR-170',
+    type: 'boolean',
+    default: false,
+  },
+  {
+    key: 'calls.pilotOnly',
+    section: 'calls',
+    tbc: true,
+    usedBy: 'AI agent: automated reminder calls',
+    label: 'Pilot only',
+    help: 'On: only transporters marked “In the pilot” on their page are called. Off: everyone who agreed to be called.',
+    frd: 'FR-TR-174',
+    type: 'boolean',
+    default: true,
+  },
+  {
+    key: 'calls.waitMinutes',
+    section: 'calls',
+    tbc: true,
+    usedBy: 'AI agent: automated reminder calls',
+    label: 'Call after no answer for',
+    help: 'Counted from the WhatsApp enquiry. Keep it shorter than the time after which quotations are saved.',
+    frd: 'FR-TR-130',
+    type: 'number',
+    unit: 'minutes',
+    min: 2,
+    max: 720,
+    default: 30,
+  },
+  {
+    key: 'calls.maxTries',
+    section: 'calls',
+    tbc: true,
+    usedBy: 'AI agent: automated reminder calls',
+    label: 'Tries per load',
+    help: 'How many times one load is called about when nobody picks up. An answered call is never repeated.',
+    frd: 'FR-TR-151',
+    type: 'number',
+    unit: 'tries',
+    min: 1,
+    max: 3,
+    default: 2,
+  },
+  {
+    key: 'calls.retryGapMinutes',
+    section: 'calls',
+    tbc: true,
+    usedBy: 'AI agent: automated reminder calls',
+    label: 'Wait before the next try',
+    help: 'After a call that was not answered or found the line busy.',
+    frd: 'FR-TR-151',
+    type: 'number',
+    unit: 'minutes',
+    min: 5,
+    max: 240,
+    default: 15,
+  },
+  {
+    key: 'calls.from',
+    section: 'calls',
+    tbc: true,
+    usedBy: 'AI agent: automated reminder calls',
+    label: 'Call from',
+    help: 'A call that is due earlier waits until this time and is checked again.',
+    frd: 'FR-TR-134',
+    type: 'select',
+    options: HALF_HOURS,
+    default: '09:00',
+  },
+  {
+    key: 'calls.to',
+    section: 'calls',
+    tbc: true,
+    usedBy: 'AI agent: automated reminder calls',
+    label: 'Call until',
+    help: 'No call starts at or after this time.',
+    frd: 'FR-TR-134',
+    type: 'select',
+    options: HALF_HOURS,
+    default: '19:00',
+  },
+  {
+    key: 'calls.defaultLanguage',
+    section: 'calls',
+    tbc: true,
+    usedBy: 'AI agent: automated reminder calls',
+    label: 'Language when none is chosen',
+    help: 'Used when a transporter does not press 1, 2 or 3 after being asked twice. It is not saved as their choice.',
+    frd: 'FR-TR-143',
+    type: 'select',
+    options: [
+      { value: 'ta', label: 'Tamil' },
+      { value: 'te', label: 'Telugu' },
+      { value: 'en', label: 'English' },
+    ],
+    default: 'ta',
+  },
+
   // ---- Daily report -------------------------------------------------------
   {
     key: 'dailyReport.mobile',
@@ -380,7 +491,7 @@ export const SETTINGS = Object.freeze([
     frd: 'Daily report',
     usedBy: 'Daily report: when the PDF is sent',
     type: 'select',
-    options: REPORT_TIMES,
+    options: HALF_HOURS,
     default: '19:00',
   },
 ]);

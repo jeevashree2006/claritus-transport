@@ -5,6 +5,7 @@
  */
 import { pool } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
+import { callsFor } from '../agent/agent.calls.js';
 import { STAGES } from '../requirements/requirements.stages.js';
 
 // Who does the work at each step, and what the agent does there.
@@ -92,8 +93,8 @@ export async function listWorkflows(status = 'all') {
   };
 }
 
-/** One requirement's full agent workflow. ref = 'REQ-0001' or numeric id */
-export async function getWorkflow(ref) {
+/** One requirement's full agent workflow. ref = 'REQ-0001' or numeric id. `withCalls`: include the reminder calls (admin only). */
+export async function getWorkflow(ref, { withCalls = false } = {}) {
   const byNo = /^REQ-\d+$/i.test(String(ref));
   const [rows] = await pool.query(
     `SELECT r.*, lf.name AS from_name, lt.name AS to_name, vt.name AS vehicle, u.name AS created_by_name
@@ -204,6 +205,7 @@ export async function getWorkflow(ref) {
       reviewNote: d.review_note,
       at: d.uploaded_at,
     })),
+    calls: withCalls ? await callsFor(r.id) : null,
     messages: messages.map((m) => ({
       id: m.id,
       direction: m.direction,

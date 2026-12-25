@@ -250,6 +250,11 @@ export async function getDashboard({ period } = {}) {
       ORDER BY r.requirement_no`,
     [agentConfig.maxReminders, agentConfig.tripReminderAfterMinutes]
   );
+  // Reminder calls that could not be placed in the last day (wrong number, calling company down, no balance).
+  const [failedCalls] = await pool.query(
+    `SELECT t.name, MAX(k.note) AS note FROM agent_calls k JOIN transporters t ON t.id = k.transporter_id
+      WHERE k.status = 'failed' AND k.created_at > UTC_TIMESTAMP() - INTERVAL 1 DAY GROUP BY t.id, t.name ORDER BY t.name`
+  );
   const atStage = (no) => open.filter((r) => r.stage === no);
   const overdue = open.filter((r) => tripState(r) === 'delayed');
   const awaitingPayment = atStage(8);
@@ -273,6 +278,13 @@ export async function getDashboard({ period } = {}) {
       title: `${plural(stuckTrips.length, 'booking', 'bookings')} missing truck details`,
       detail: `${stuckTrips.map((x) => x.no).slice(0, 3).join(', ')} – no answer after the WhatsApp reminders; call the transporter`,
       to: '/requirements',
+    },
+    failedCalls.length && {
+      id: 'failed_calls',
+      tone: 'warning',
+      title: `Reminder calls failed for ${plural(failedCalls.length, 'transporter', 'transporters')}`,
+      detail: `${failedCalls.map((x) => x.name).slice(0, 3).join(', ')} – ${failedCalls[0].note}`,
+      to: '/settings?tab=calls',
     },
     pastLoading.length && {
       id: 'past_loading',

@@ -332,3 +332,16 @@
   gap: 4px;
   vertical-align: middle;
 }
+
+/* Reminder calls: "In the pilot" tick box */
+.tr-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+.tr-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+}

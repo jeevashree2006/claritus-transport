@@ -21,7 +21,7 @@ router.get(
 
 router.get(
   '/:ref',
-  asyncHandler(async (req, res) => sendSuccess(res, { data: { workflow: await getWorkflow(req.params.ref) } }))
+  asyncHandler(async (req, res) => sendSuccess(res, { data: { workflow: await getWorkflow(req.params.ref, { withCalls: req.user.role === ROLES.ADMIN }) } }))
 );
 
 export default router;
