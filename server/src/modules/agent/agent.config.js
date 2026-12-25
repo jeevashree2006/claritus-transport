@@ -35,6 +35,10 @@ export const agentConfig = {
       pod_rejected: str('WHATSAPP_TEMPLATE_POD_REJECTED', 'transport_pod_rejected'),
       daily_report: str('WHATSAPP_TEMPLATE_DAILY_REPORT', 'daily_requirements_report'), // English, PDF in its header
     },
+    // A language whose approved template has a different name in Meta; other languages use the name above.
+    templatesByLanguage: {
+      reminder: { en: str('WHATSAPP_TEMPLATE_REMINDER_EN') },
+    },
     webhookVerifyToken: str('WHATSAPP_WEBHOOK_VERIFY_TOKEN'),
     appSecret: str('WHATSAPP_APP_SECRET'),
   },
