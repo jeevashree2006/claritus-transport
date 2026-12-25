@@ -125,9 +125,10 @@ export async function sendMessage({ to, body, kind, templateKind = kind, templat
     return { id: `test-${crypto.randomUUID()}`, testMode: true, usedTemplate: false };
   }
 
-  const template = templateKind ? agentConfig.whatsapp.templates[templateKind] : null;
   // The bilingual language question is registered in English; everything else in the transporter's language.
   const templateLanguage = templateKind !== 'language' && (lang === 'ta' || lang === 'te') ? lang : agentConfig.whatsapp.templateLanguage;
+  const { templates, templatesByLanguage } = agentConfig.whatsapp;
+  const template = templateKind ? templatesByLanguage[templateKind]?.[templateLanguage] || templates[templateKind] : null;
   const hasTemplate = Boolean(template && templateParams);
   // Meta files an English template as "en" or as "en_US" / "en_GB" depending on how it was created, and answers
   // 132001 when the code doesn't match, so the other English codes are tried before giving up.
