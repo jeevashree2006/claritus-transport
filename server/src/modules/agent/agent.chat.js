@@ -347,17 +347,12 @@ async function nudge(base, step, { silent = false } = {}, body = '') {
 /* ------------------------------------------------------------------ 1. enquiry (quote conversation) */
 
 /**
- * First message of a quote conversation (inside startEnquiry's transaction): the enquiry in the
- * transporter's language, or - if they never chose one - the bilingual language question first.
+ * First message of a quote conversation (inside startEnquiry's transaction): always the language
+ * question; the enquiry is sent in the language they pick.
  */
 export async function openQuoteConversation(conn, { contactId, r, transporterId }) {
   const t = await transporterRow(transporterId, conn);
-  const [[pref]] = await conn.query('SELECT language FROM agent_transporter_prefs WHERE transporter_id = ?', [t.id]);
-  if (pref?.language) {
-    await send(conn, { c: { id: contactId }, r, t, key: 'enquiry', lang: pref.language, args: [r, greetName(t)], kind: 'enquiry' });
-    await conn.query("UPDATE agent_contacts SET step = 'enquiry' WHERE id = ?", [contactId]);
-    return;
-  }
+  // Every requirement starts with the language question; the load details follow their choice.
   await send(conn, { c: { id: contactId }, r, t, key: 'language', lang: null, kind: 'language' });
   await conn.query(
     'INSERT INTO agent_transporter_prefs (transporter_id, asked_at) VALUES (?, NOW()) ON DUPLICATE KEY UPDATE asked_at = NOW()',
