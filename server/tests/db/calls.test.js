@@ -337,7 +337,7 @@ test('AC-RC-12: the calling company is unavailable: recorded, admin told, WhatsA
   const [{ requirement_no: ref }] = await q('SELECT requirement_no FROM requirements WHERE id = ?', [r]);
   await q('UPDATE agent_contacts SET last_asked_at = NOW() - INTERVAL 1 HOUR');
   await agent.remindNow(ref);
-  assert.equal((await outgoing())[0].kind, 'reminder');
+  assert.equal((await outgoing())[0].kind, 'enquiry'); // they never wrote: the approved template goes again
 });
 
 test('AC-RC-13: calling turned off: no calls', async () => {

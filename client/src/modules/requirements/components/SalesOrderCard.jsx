@@ -60,7 +60,7 @@ function salesOrderData(r) {
         rows: [
           ['Despatch through', b.transporterName],
           ['Vehicle no.', b.vehicleNo],
-          ['Driver', b.driverName],
+          ...(b.driverName ? [['Driver', b.driverName]] : []), // only older bookings have a name
           ['Driver mobile', `+91 ${b.driverMobile}`],
         ],
       },

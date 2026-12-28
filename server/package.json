@@ -9,6 +9,8 @@
     "start": "npm run db:setup && node src/server.js",
     "test": "node --test tests/*.test.js",
     "test:calls": "node --test tests/db/calls.test.js",
+    "test:routes": "node --test tests/db/routes.test.js",
+    "test:booking": "node --test --test-force-exit tests/db/booking.test.js",
     "db:migrate": "node database/migrate.js",
     "db:seed": "node database/seed.js",
     "db:setup": "npm run db:migrate && npm run db:seed"

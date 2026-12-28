@@ -1,8 +1,8 @@
 /**
- * Stage 5 - book the vehicle and driver with the approved transporter.
+ * Stage 5 - book the vehicle with the approved transporter.
  */
 import { useState } from 'react';
-import { Clock, Phone, Truck, User } from 'lucide-react';
+import { Phone, Truck } from 'lucide-react';
 import { Alert, Button, Input } from '../../../../components/ui-kit';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
@@ -16,7 +16,7 @@ export default function BookingForm({ requirement, onSaved }) {
   const approval = requirement.rateApproval;
   const [typed, setTyped] = useState({}); // what the admin typed; other fields show the WhatsApp details
   const trip = useAgentTripDetails(requirement.requirementNo);
-  const values = ['vehicleNo', 'driverName', 'driverMobile', 'expectedReportingAt'].reduce(
+  const values = ['vehicleNo', 'driverMobile'].reduce(
     (all, name) => ({ ...all, [name]: typed[name] ?? trip[name] }),
     {}
   );
@@ -34,16 +34,13 @@ export default function BookingForm({ requirement, onSaved }) {
     const mobile = normalizeMobile(values.driverMobile);
     const errors = {};
     if (!VEHICLE_NO_RE.test(vehicleNo)) errors.vehicleNo = 'Enter the vehicle number, like TN 70 AB 4521';
-    if (!values.driverName.trim()) errors.driverName = 'Enter the driver’s name';
     if (!mobile) errors.driverMobile = 'Enter a 10-digit mobile number';
 
     if (Object.keys(errors).length) return setFieldErrors(errors);
     return submit(() =>
       requirementsService.bookVehicle(requirement.requirementNo, {
         vehicleNo,
-        driverName: values.driverName.trim(),
         driverMobile: mobile,
-        expectedReportingAt: values.expectedReportingAt,
       })
     );
   };
@@ -66,28 +63,6 @@ export default function BookingForm({ requirement, onSaved }) {
           onChange={handleChange}
           error={fieldErrors.vehicleNo}
           hint={tripFieldHint(trip, 'vehicleNo')}
-          disabled={submitting}
-        />
-        <Input
-          label="Expected reporting time"
-          name="expectedReportingAt"
-          type="datetime-local"
-          icon={Clock}
-          value={values.expectedReportingAt}
-          onChange={handleChange}
-          error={fieldErrors.expectedReportingAt}
-          hint={tripFieldHint(trip, 'expectedReportingAt')}
-          disabled={submitting}
-        />
-        <Input
-          label="Driver name"
-          name="driverName"
-          icon={User}
-          placeholder="Murugan K"
-          value={values.driverName}
-          onChange={handleChange}
-          error={fieldErrors.driverName}
-          hint={tripFieldHint(trip, 'driverName')}
           disabled={submitting}
         />
         <Input

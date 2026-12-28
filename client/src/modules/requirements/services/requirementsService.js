@@ -59,7 +59,7 @@ export const requirementsService = {
   /** Stage 4: { transporterId, approvedRate, note } */
   approveRate: (ref, payload) => stageAction(ref, 'rate-approval', payload),
 
-  /** Stage 5: { vehicleNo, driverName, driverMobile, expectedReportingAt } */
+  /** Stage 5: { vehicleNo, driverMobile } */
   bookVehicle: (ref, payload) => stageAction(ref, 'booking', payload),
 
   /** Stage 6: { milestone: 'loaded' | 'departed' | 'reached' | 'unloaded', note } */

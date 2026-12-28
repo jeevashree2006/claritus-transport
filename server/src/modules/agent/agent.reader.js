@@ -1,6 +1,7 @@
 /**
  * Reads what a transporter wrote on WhatsApp.
- *  - readQuote:       their rate for the enquiry, or that they declined
+ *  - readDetails:     truck number, driver mobile and truck type, wherever they are in the message
+ *  - readOffer:       their rate for the enquiry, or that they declined
  *  - readTripDetails: vehicle number, driver name, driver mobile, reporting time
  *
  * With OPENROUTER_API_KEY (preferred) or ANTHROPIC_API_KEY set, an LLM reads the message (handles "23.5k", Tamil/Hindi mixed text,
@@ -155,20 +156,15 @@ async function askClaude(instruction, schema, { system = SYSTEM, maxTokens = 200
 /* ------------------------------------------------------------------ quotes */
 
 const QUOTE_SCHEMA = {
-  type: 'object',
   properties: {
     intent: {
       type: 'string',
       enum: ['quote', 'decline', 'question', 'other'],
       description: 'quote = gives a rate; decline = no vehicle / not interested; question = asks something back',
     },
-    amount: { type: 'number', description: 'Total rate in rupees for the whole trip; 0 when no rate is given or the rate is per tonne' },
-    per_tonne_rate: { type: 'number', description: 'Rate in rupees for ONE tonne, when that is what they quoted; otherwise 0' },
     vehicle_available: { type: 'string', enum: ['yes', 'no', 'unknown'] },
     summary: { type: 'string', description: 'One short sentence in English for the coordinator' },
   },
-  required: ['intent', 'amount', 'per_tonne_rate', 'vehicle_available', 'summary'],
-  additionalProperties: false,
 };
 
 // "Truck breakdown, can't come" from a transporter who was already approved / booked. Narrow on purpose
@@ -281,35 +277,118 @@ export function perTonQuote(text, quantityTonnes) {
   return null;
 }
 
-export async function readQuote(text, ctx) {
-  const perTon = perTonQuote(text, ctx.quantityTonnes);
-  if (perTon) return perTon;
-  if (!isLlmEnabled()) return ruleQuote(text);
+/* ---- the four details in one message: rate, driver mobile, truck number, truck type ---- */
+
+const STATE_CODES = 'AN|AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|MH|ML|MN|MP|MZ|NL|OD|OR|PB|PY|RJ|SK|TN|TR|TS|TG|UA|UK|UP|WB';
+const TRUCK_RE = new RegExp(String.raw`(?<![a-z\d])(${STATE_CODES})[ \t.-]{0,2}(\d{1,2})[ \t.-]{0,2}(?!ton)([a-z]{1,3})[ \t.-]{0,2}(\d{3,4})(?!\d)`, 'gi');
+// Two groups of five digits; in "65000 98400 12345" the phone number is the last two groups, not the first two.
+const PHONE_RE = /(?<!\d)(?:\+?91[ \t-]?)?(?:[6-9]\d{9}|[6-9]\d{4}[ \t-]?(?![6-9]\d{4}[ \t-]\d{5}(?!\d))\d{5})(?!\d)/g;
+const WHEEL_RE = /(?<!\d)(4|6|8|10|12|14|16|18|20|22)[ \t-]*(?:wheel(?:er)?s?|whee?l(?:er)?s?|whl|வீலர்|வீல்|வீலு|சக்கர\S*|వీలర్|వీల్|చక్రాల\S*)/giu;
+const BODY_RE = /(?<![a-z])(?:(\d{2})\s*(?:ft|feet|foot)\s*)?(container|trailer|taurus|eicher|tipper)(?![a-z])/gi;
+
+/**
+ * The truck number, driver mobile and truck type in any order, on one line or many; the latest of each wins.
+ * `rest` is what is left of the text, so none of their digits can be read as the rate.
+ */
+export function readDetails(text) {
+  const found = { vehicleNo: '', driverMobile: '', vehicleType: '' };
+  let rest = String(text || '').replace(/^[ \t]*[1-9][ \t]*[.)][ \t]*(?=\d{3,}|[^\d\s])/gm, ''); // "1. 12000" is a numbered list; "1.5 lakh" is not
+  rest = rest.replace(TRUCK_RE, (m, state, no, series, last) => {
+    found.vehicleNo = [state, no, series, last].join(' ').toUpperCase();
+    return ' ';
+  });
+  rest = rest.replace(PHONE_RE, (m) => {
+    found.driverMobile = m.replace(/\D/g, '').slice(-10);
+    return ' ';
+  });
+  rest = rest.replace(WHEEL_RE, (m, n) => {
+    found.vehicleType = `${n} wheel`;
+    return ' ';
+  });
+  if (!found.vehicleType) {
+    rest = rest.replace(BODY_RE, (m, feet, body) => {
+      found.vehicleType = `${feet ? `${feet} ft ` : ''}${body.toLowerCase()}`;
+      return ' ';
+    });
+  }
+  return { ...found, rest: rest.replace(/\d+(?:\.\d+)?\s*(?:kms?|kilomet\w*|கி\.?மீ|కి\.?మీ)(?![a-z])/gi, ' ') };
+}
+
+const TOTAL_RE = /(?<![a-z])(?:total|motham|mothama|mottham|full\s*(?:rate|trip|load)|whole|lump\s*sum)|மொத்த|மொத்தம்|మొత్తం/i;
+
+/** The figure they wrote and what it is for: basis 'per_ton', 'total', '' (they didn't say) or 'thousands' ("12" for 12,000). */
+export function ruleOffer(rest) {
+  const text = String(rest || '');
+  const perTon = perTonQuote(text, 1);
+  if (perTon) return { intent: 'quote', figure: perTon.perTon.rate, basis: 'per_ton', vehicleAvailable: true, summary: 'Sent a rate per ton' };
+  const read = ruleQuote(text);
+  let figure = read.amount;
+  let basis = figure && text.split('\n').some((l) => TOTAL_RE.test(l) && ruleQuote(l).amount === figure) ? 'total' : '';
+  if (!figure) {
+    const bare = /^\s*(?:rate|ரேட்|రేటు)?[\s:=-]*(?:rs\.?|₹)?\s*(\d{1,4})\s*(?:\/-|rs\.?)?\s*$/iu.exec(text);
+    const n = bare ? Number(bare[1]) : 0;
+    if (n >= 100) figure = n; // also 1900-2099, which ruleQuote takes for a year
+    else if (n > 0) {
+      figure = n * 1000;
+      basis = 'thousands';
+    }
+  }
+  return { intent: figure ? 'quote' : read.intent, figure, basis, vehicleAvailable: figure ? true : read.vehicleAvailable, summary: figure ? 'Sent a rate' : read.summary };
+}
+
+const OFFER_SCHEMA = {
+  type: 'object',
+  properties: {
+    intent: QUOTE_SCHEMA.properties.intent,
+    figure: { type: 'number', description: 'The rate in rupees exactly as quoted, never multiplied; 0 when they gave none' },
+    basis: { type: 'string', enum: ['per_ton', 'total', 'not_said'], description: 'What they SAID the rate is for: one ton, or the whole load; not_said when they only wrote a number' },
+    vehicle_available: QUOTE_SCHEMA.properties.vehicle_available,
+    summary: QUOTE_SCHEMA.properties.summary,
+  },
+  required: ['intent', 'figure', 'basis', 'vehicle_available', 'summary'],
+  additionalProperties: false,
+};
+
+/** ruleOffer(), or the LLM for wording the rules may misread. `rest` comes from readDetails(). */
+export async function readOffer(rest, ctx) {
+  const rules = ruleOffer(rest);
+  if (!/[\p{L}\p{N}]/u.test(rest)) return rules;
+  const onlyANumber = rules.figure && !/\p{L}{3,}/u.test(rest.replace(/rate|ரேட்|రేటు/giu, ''));
+  if (!isLlmEnabled() || rules.basis === 'per_ton' || onlyANumber) return rules;
   try {
     const out = await askLLM(
       `Enquiry ${ctx.requirementNo}: ${ctx.route}, ${ctx.material}, ${ctx.quantity}, vehicle ${ctx.vehicle}, loading ${ctx.loadingDate}.\n` +
-        `The transporter's WhatsApp messages about it, oldest first:\n"""\n${text}\n"""\n` +
+        `We asked the transporter for a rate per ton. Their WhatsApp message (phone and truck numbers removed):\n"""\n${rest}\n"""\n` +
         'What is their answer? If they gave several rates, use the latest one.',
-      QUOTE_SCHEMA
+      OFFER_SCHEMA
     );
-    // A per-tonne rate worded in a way the rules above don't know: the total is worked out here, not by the model.
-    const tonnage = Number(ctx.quantityTonnes);
-    const rate = Number(out.per_tonne_rate);
-    const perTon = tonnage > 0 && rate >= 100 && rate <= 20000 ? { rate, tonnes: tonnage } : null;
-    const total = perTon ? Math.round(rate * tonnage) : out.amount;
-    const amount = total > 0 && total <= 10000000 ? Math.round(total) : 0;
+    const figure = out.figure >= 100 && out.figure <= 10000000 ? Math.round(out.figure) : 0;
     return {
-      perTon,
-      intent: amount ? 'quote' : out.intent === 'quote' ? 'other' : out.intent,
-      amount,
+      intent: figure ? 'quote' : out.intent === 'quote' ? 'other' : out.intent,
+      figure,
+      basis: out.basis === 'not_said' ? '' : out.basis,
       vehicleAvailable: out.vehicle_available === 'yes' ? true : out.vehicle_available === 'no' ? false : null,
       summary: String(out.summary || '').slice(0, 300),
-      source: 'llm',
     };
   } catch (error) {
-    logger.warn(`[agent:llm] Falling back to rules for a quote: ${error.message}`);
-    return ruleQuote(text);
+    logger.warn(`[agent:llm] Falling back to rules for a rate: ${error.message}`);
+    return rules;
   }
+}
+
+const MAX_PER_TON = 20000;
+
+/**
+ * What the figure means for this load. We ask for a rate per ton, so a plain number is one, unless that makes no
+ * sense (over MAX_PER_TON, or a total above `limit`): then { ask: true } and the transporter says which it is.
+ */
+export function priceOffer({ figure, basis }, tonnes, limit = null) {
+  const n = Number(tonnes);
+  const perTon = Math.round(figure * n);
+  if (basis === 'total' || !(n > 0) || n === 1) return { total: figure };
+  if (basis === 'per_ton') return { total: perTon, rate: figure };
+  if (basis === 'thousands' || figure > MAX_PER_TON || (limit && perTon > limit)) return { ask: true };
+  return { total: perTon, rate: figure };
 }
 
 /* ------------------------------------------------------------------ trip details */

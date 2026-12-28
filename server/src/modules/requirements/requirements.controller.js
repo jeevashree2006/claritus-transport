@@ -166,16 +166,6 @@ const NOTE_MAX = 250;
 const VEHICLE_NO_RE = /^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{1,4}$/;
 const MOBILE_RE = /^[6-9]\d{9}$/;
 const UTR_RE = /^[A-Z0-9]{10,22}$/;
-const DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-
-/** 'YYYY-MM-DDTHH:mm' that is a real date and time (not 2026-02-31T25:99), within a sensible range. */
-function realDateTime(value) {
-  if (!DATETIME_RE.test(value)) return false;
-  const d = new Date(`${value}:00Z`);
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 16) !== value) return false;
-  const year = d.getUTCFullYear();
-  return year >= 2000 && year <= 2100;
-}
 
 const respond = (res, requirement, message) => sendSuccess(res, { message, data: { requirement } });
 
@@ -257,20 +247,15 @@ export async function approveRate(req, res) {
 // Stage 5
 export async function bookVehicle(req, res) {
   const vehicleNo = text(req.body?.vehicleNo).toUpperCase().replace(/\s+/g, ' ');
-  const driverName = text(req.body?.driverName);
   // 10 digits, optionally written with +91 or 0 in front (not the last 10 digits of any long number)
   const driverMobile = text(req.body?.driverMobile).replace(/\D/g, '').replace(/^(?:91(?=\d{10}$)|0(?=\d{10}$))/, '');
-  const reporting = text(req.body?.expectedReportingAt);
   const errors = {};
   if (!VEHICLE_NO_RE.test(vehicleNo)) errors.vehicleNo = 'Enter the vehicle number, like TN 70 AB 4521';
-  if (!driverName) errors.driverName = 'Enter the driver’s name';
-  else if (driverName.length > 120) errors.driverName = 'Keep it under 120 characters';
   if (!MOBILE_RE.test(driverMobile)) errors.driverMobile = 'Enter a 10-digit mobile number';
-  if (reporting && !realDateTime(reporting)) errors.expectedReportingAt = 'Enter a valid date and time';
   check(errors);
   const requirement = await service.bookVehicle(
     req.params.ref,
-    { vehicleNo, driverName, driverMobile, expectedReportingAt: reporting ? `${reporting.replace('T', ' ')}:00` : null },
+    { vehicleNo, driverMobile },
     req.user.id
   );
   return respond(res, requirement, `Vehicle ${vehicleNo} booked.`);

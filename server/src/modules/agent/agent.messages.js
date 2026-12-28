@@ -160,6 +160,16 @@ export const plain = (s) =>
 
 /* ------------------------------------------------------------------ messages */
 
+/** One line per detail we need from the transporter, in the order we ask. */
+const DETAIL_LINES = {
+  rate: { ta: '💰 ஒரு டன்னுக்கு உங்க ரேட்', en: '💰 Your rate per ton', te: '💰 ఒక టన్నుకు మీ రేటు' },
+  driver_mobile: { ta: '📞 டிரைவர் மொபைல் நம்பர்', en: '📞 Driver mobile number', te: '📞 డ్రైవర్ మొబైల్ నంబర్' },
+  vehicle_no: { ta: '🔢 வண்டி நம்பர்', en: '🔢 Truck number', te: '🔢 వాహనం నంబర్' },
+  vehicle_type: { ta: '🚚 வண்டி டைப் (10 wheel / 12 wheel)', en: '🚚 Truck type (10 wheel / 12 wheel)', te: '🚚 వాహనం టైప్ (10 wheel / 12 wheel)' },
+};
+export const DETAILS = Object.freeze(Object.keys(DETAIL_LINES));
+const detailLines = (lang, items) => items.map((k) => pick(lang, DETAIL_LINES[k])).join('\n');
+
 const M = {
   /** First message to a transporter we haven't asked yet. In all three languages on purpose. Template (no variables). */
   language: {
@@ -182,40 +192,71 @@ const M = {
     interactive: (lang) => buttons(lang, 'avail_yes', 'avail_no'),
   },
 
+  /** No answer yet. A chat message: outside the 24-hour window the approved enquiry template goes again instead. */
   reminder: {
-    template: true,
     body: (lang, r) =>
       pick(lang, {
-        ta: `${route(r, 'ta')} லோடுக்கு (${day(r.loading_date, 'ta')}) இன்னும் உங்க பதில் வரல 🙂\nவண்டி இருக்கா?`,
-        en: `We're still waiting for your answer for ${route(r, 'en')} (${day(r.loading_date, 'en')}) 🙂\nDo you have a truck?`,
-        te: `${route(r, 'te')} లోడ్ (${day(r.loading_date, 'te')}) కోసం మీ సమాధానం ఇంకా రాలేదు 🙂\nవాహనం ఉందా?`,
+        ta: `${route(r, 'ta')} லோடுக்கு (${day(r.loading_date, 'ta')}) இன்னும் உங்க பதில் வரல 🙂\nவண்டி இருக்கா?\n🔖 ${r.requirement_no}`,
+        en: `We're still waiting for your answer for ${route(r, 'en')} (${day(r.loading_date, 'en')}) 🙂\nDo you have a truck?\n🔖 ${r.requirement_no}`,
+        te: `${route(r, 'te')} లోడ్ (${day(r.loading_date, 'te')}) కోసం మీ సమాధానం ఇంకా రాలేదు 🙂\nవాహనం ఉందా?\n🔖 ${r.requirement_no}`,
       }),
-    params: (lang, r) => [r.requirement_no, route(r, lang), day(r.loading_date, lang)],
     interactive: (lang) => buttons(lang, 'avail_yes', 'skip_load'),
   },
 
   /**
-   * Rate question. Past rates on the route are never shown or suggested: they are other
-   * transporters' agreed rates and would anchor bids. (Route history is only used inside the
-   * agent, to ask before saving a very high rate.) Taps on old rate lists still work.
+   * "Truck available": everything in one message, from every transporter, before any rate is approved. Afterwards
+   * the same message lists only what is still missing. Past rates on the route are never shown: they are other
+   * transporters' agreed rates.
    */
-  rateAsk: {
-    body: (lang) =>
-      pick(lang, {
-        ta: 'சூப்பர் 👍 உங்க மொத்த ரேட் என்ன?\nடைப் பண்ணுங்க (உதா: 45000)',
-        en: "Great 👍 What's your total rate?\nPlease type it (e.g. 45000)",
-        te: 'సూపర్ 👍 మీ మొత్తం రేటు ఎంత?\nటైప్ చేయండి (ఉదా: 45000)',
-      }),
-    interactive: () => null,
+  askDetails: {
+    body: (lang, r, items = DETAILS, again = false) => {
+      const lines = detailLines(lang, items);
+      if (again) {
+        return pick(lang, {
+          ta: `${route(r, 'ta')} (${day(r.loading_date, 'ta')}) லோடுக்கு உங்க விவரத்துக்கு காத்திருக்கோம் 🙂\n\n${lines}\n\nநன்றி 🙏`,
+          en: `We're waiting for your details for\n${route(r, 'en')} (${day(r.loading_date, 'en')}) 🙂\n\n${lines}\n\nThank you 🙏`,
+          te: `${route(r, 'te')} (${day(r.loading_date, 'te')}) లోడ్ కోసం మీ వివరాల కోసం ఎదురుచూస్తున్నాం 🙂\n\n${lines}\n\nధన్యవాదాలు 🙏`,
+        });
+      }
+      if (items.length === DETAILS.length) {
+        return pick(lang, {
+          ta: `சூப்பர் 👍\nஇந்த 4 விவரமும் ஒரே மெசேஜ்ல அனுப்புங்க 👇\n\n${lines}\n\nநன்றி 🙏`,
+          en: `Great 👍\nPlease send these 4 details in one message 👇\n\n${lines}\n\nThank you 🙏`,
+          te: `సూపర్ 👍\nఈ 4 వివరాలు ఒకే మెసేజ్‌లో పంపండి 👇\n\n${lines}\n\nధన్యవాదాలు 🙏`,
+        });
+      }
+      return pick(lang, {
+        ta: `இதையும் அனுப்புங்க 🙏\n\n${lines}`,
+        en: `Please send this too 🙏\n\n${lines}`,
+        te: `ఇది కూడా పంపండి 🙏\n\n${lines}`,
+      });
+    },
   },
 
   rateType: {
     body: (lang) =>
       pick(lang, {
-        ta: 'சரி, உங்க மொத்த ரேட்டை டைப் பண்ணுங்க ✍️\n(உதா: 45000)',
-        en: 'OK, please type your total rate ✍️\n(e.g. 45000)',
-        te: 'సరే, మీ మొత్తం రేటును టైప్ చేయండి ✍️\n(ఉదా: 45000)',
+        ta: 'சரி, ஒரு டன்னுக்கு உங்க ரேட்டை டைப் பண்ணுங்க ✍️',
+        en: 'OK, please type your rate per ton ✍️',
+        te: 'సరే, ఒక టన్నుకు మీ రేటును టైప్ చేయండి ✍️',
       }),
+  },
+
+  /** A plain number that is too big (or too short) to be sure of: per ton, or for the whole load? */
+  confirmUnit: {
+    body: (lang, r, figure) =>
+      pick(lang, {
+        ta: `${money(figure)} ஒரு டன்னுக்கா, மொத்த லோடுக்கா?`,
+        en: `Is ${money(figure)} per ton, or for the full load?`,
+        te: `${money(figure)} ఒక టన్నుకా, మొత్తం లోడ్‌కా?`,
+      }),
+    interactive: (lang, r, figure) => ({
+      buttons: [
+        { id: `ton_${figure}`, title: pick(lang, { ta: 'ஒரு டன்னுக்கு', en: 'Per ton', te: 'ఒక టన్నుకు' }) },
+        { id: `rate_${figure}`, title: pick(lang, { ta: 'மொத்த லோடுக்கு', en: 'Full load', te: 'మొత్తం లోడ్‌కు' }) },
+        btn('amt_change', lang),
+      ],
+    }),
   },
 
   quoteReceived: {
@@ -225,22 +266,6 @@ const M = {
         en: `Thank you 🙏 Noted ${money(amount)}.\nWe'll tell you as soon as it's confirmed.`,
         te: `ధన్యవాదాలు 🙏 ${money(amount)} నోట్ చేసుకున్నాం.\nకన్ఫర్మ్ అయిన వెంటనే చెబుతాం.`,
       }),
-  },
-
-  /** "56" for a full trip is almost certainly ₹56,000: ask instead of guessing. */
-  confirmAmount: {
-    body: (lang, r, amount) =>
-      pick(lang, {
-        ta: `${amount}-னா ${money(amount * 1000)} தானே?`,
-        en: `${amount} means ${money(amount * 1000)}, right?`,
-        te: `${amount} అంటే ${money(amount * 1000)} కదా?`,
-      }),
-    interactive: (lang, r, amount) => ({
-      buttons: [
-        { id: `amt_yes_${amount * 1000}`, title: `👍 ${pick(lang, { ta: 'ஆமா', en: 'Yes', te: 'అవును' })}, ${money(amount * 1000)}` },
-        btn('amt_change', lang),
-      ],
-    }),
   },
 
   /** An amount far above the usual rate for this route: ask before saving it. */
@@ -253,26 +278,6 @@ const M = {
       }),
     interactive: (lang, r, amount) => ({
       buttons: [{ id: `amt_yes_${amount}`, title: pick(lang, { ta: '👍 ஆமா, சரி', en: '👍 Yes, correct', te: '👍 అవును, సరైనదే' }) }, btn('amt_change', lang)],
-    }),
-  },
-
-  /** They quoted per tonne (or a figure that looks like it): show the working and ask if the total is final. */
-  confirmPerTon: {
-    body: (lang, r, total, rate, tonnes) => {
-      const sum = `${tonnes} × ${money(rate)} = ${money(total)}`;
-      return pick(lang, {
-        ta: `ஒரு டன் ${money(rate)}-னு எடுத்துக்கிட்டோம்.\n${sum} (${tonnes} டன் லோடு)\n\nஇந்த மொத்த தொகை final தானா?`,
-        en: `We read ${money(rate)} as the rate per tonne.\n${sum} (${tonnes} tonne load)\n\nIs this total final?`,
-        te: `ఒక టన్నుకు ${money(rate)} అని తీసుకున్నాం.\n${sum} (${tonnes} టన్నుల లోడ్)\n\nఈ మొత్తం ఫైనలేనా?`,
-      });
-    },
-    interactive: (lang, r, total, rate, tonnes, guessed) => ({
-      buttons: [
-        { id: `amt_yes_${total}`, title: `👍 ${pick(lang, { ta: 'ஆமா', en: 'Yes', te: 'అవును' })}, ${money(total)}` },
-        btn('amt_change', lang),
-        // Only when they never said "per tonne": the figure may be the whole-trip rate after all.
-        ...(guessed ? [{ id: `rate_${rate}`, title: `${pick(lang, { ta: 'மொத்தமே', en: 'Total is', te: 'మొత్తమే' })} ${money(rate)}` }] : []),
-      ],
     }),
   },
 
@@ -294,16 +299,26 @@ const M = {
       }),
   },
 
-  /** Rate approved: the first question of the truck details. Template. */
+  /**
+   * Rate approved: the confirmation, with the truck and driver they already sent (`c`, agent_contacts).
+   * Asks only for what is still missing. A chat message.
+   */
   trip_request: {
-    template: true,
-    body: (lang, r, rate, again = false) =>
-      pick(lang, {
-        ta: `${again ? 'ஞாபகப்படுத்தல் 🙂\n' : 'நல்ல செய்தி 🎉 '}உங்க ${money(rate)} ஓகே ஆயிடுச்சு!\n${route(r, 'ta')}, ${day(r.loading_date, 'ta')}\n🔖 ${r.requirement_no}\n\nவண்டி நம்பர் அனுப்புங்க\n(உதா: TN 70 AB 4521)`,
-        en: `${again ? 'Reminder 🙂\n' : 'Good news 🎉 '}Your rate of ${money(rate)} is confirmed!\n${route(r, 'en')}, ${day(r.loading_date, 'en')}\n🔖 ${r.requirement_no}\n\nPlease send the truck number\n(e.g. TN 70 AB 4521)`,
-        te: `${again ? 'గుర్తుచేస్తున్నాం 🙂\n' : 'శుభవార్త 🎉 '}మీ ${money(rate)} రేటు ఓకే అయింది!\n${route(r, 'te')}, ${day(r.loading_date, 'te')}\n🔖 ${r.requirement_no}\n\nవాహనం నంబర్ పంపండి\n(ఉదా: TN 70 AB 4521)`,
-      }),
-    params: (lang, r, rate) => [r.requirement_no, route(r, lang), money(rate), day(r.loading_date, lang)],
+    body: (lang, r, rate, c = {}, missing = [], again = false) => {
+      const have = [
+        [c.vehicle_no, c.vehicle_type].filter(Boolean).length ? `🚚 ${[c.vehicle_no, c.vehicle_type].filter(Boolean).join(' · ')}` : '',
+        c.driver_mobile ? `📞 ${pick(lang, { ta: 'டிரைவர்', en: 'Driver', te: 'డ్రైవర్' })}: ${c.driver_mobile.slice(0, 5)} ${c.driver_mobile.slice(5)}` : '',
+      ].filter(Boolean);
+      const head = pick(lang, {
+        ta: `${again ? 'ஞாபகப்படுத்தல் 🙂\n' : 'நல்ல செய்தி 🎉 '}உங்க ${money(rate)} ஓகே ஆயிடுச்சு!`,
+        en: `${again ? 'Reminder 🙂\n' : 'Good news 🎉 '}Your rate of ${money(rate)} is confirmed!`,
+        te: `${again ? 'గుర్తుచేస్తున్నాం 🙂\n' : 'శుభవార్త 🎉 '}మీ ${money(rate)} రేటు ఓకే అయింది!`,
+      });
+      const end = missing.length
+        ? `${pick(lang, { ta: 'இதை அனுப்புங்க 👇', en: 'Please send 👇', te: 'ఇవి పంపండి 👇' })}\n${detailLines(lang, missing)}`
+        : pick(lang, { ta: 'நல்லபடியா போயிட்டு வாங்க 🙏', en: 'Have a safe trip 🙏', te: 'జాగ్రత్తగా వెళ్లి రండి 🙏' });
+      return [`${head}\n${route(r, lang)}, ${day(r.loading_date, lang)}\n🔖 ${r.requirement_no}`, have.join('\n'), end].filter(Boolean).join('\n\n');
+    },
   },
 
   /** The transporter has no truck after the rate was approved: a thank-you, and the conversation ends. */
@@ -324,42 +339,13 @@ const M = {
         te: 'వాహనం నంబర్ పంపండి 🚚\n(ఉదా: TN 70 AB 4521)',
       }),
   },
-  askDriver: {
-    body: (lang) => pick(lang, { ta: 'டிரைவர் யாரு?', en: 'Who is driving?', te: 'డ్రైవర్ ఎవరు?' }),
-    interactive: (lang) => buttons(lang, 'driver_me', 'driver_other'),
-  },
-  askDriverDetails: {
-    body: (lang) =>
-      pick(lang, {
-        ta: 'டிரைவர் பேரும் போன் நம்பரும் அனுப்புங்க\n(உதா: ரவி 98765 43210)',
-        en: "Please send the driver's name and phone number\n(e.g. Ravi 98765 43210)",
-        te: 'డ్రైవర్ పేరు, ఫోన్ నంబర్ పంపండి\n(ఉదా: రవి 98765 43210)',
-      }),
-  },
-  /** "Another driver": the name first, then the number (one question at a time). */
-  askDriverName: {
-    body: (lang) =>
-      pick(lang, {
-        ta: 'டிரைவர் பேர் என்ன? 👤\n(உதா: ரவி)',
-        en: "What is the driver's name? 👤\n(e.g. Ravi)",
-        te: 'డ్రైవర్ పేరు ఏమిటి? 👤\n(ఉదా: రవి)',
-      }),
-  },
+  /** Only the number is needed (a name they add is kept). */
   askDriverPhone: {
     body: (lang, r, name) =>
       pick(lang, {
         ta: `${name ? `${name} ` : 'டிரைவர் '}போன் நம்பர் அனுப்புங்க 📞\n(10 இலக்க மொபைல் நம்பர், உதா: 98765 43210)`,
         en: `Please send ${name ? `${name}'s` : "the driver's"} phone number 📞\n(10-digit mobile number, e.g. 98765 43210)`,
         te: `${name ? `${name} ` : 'డ్రైవర్ '}ఫోన్ నంబర్ పంపండి 📞\n(10 అంకెల మొబైల్ నంబర్, ఉదా: 98765 43210)`,
-      }),
-  },
-  /** The name step got something that isn't a name. */
-  askDriverNameAgain: {
-    body: (lang) =>
-      pick(lang, {
-        ta: 'டிரைவர் பேர் மட்டும் அனுப்புங்க 🙏\n(உதா: ரவி)',
-        en: "Please send only the driver's name 🙏\n(e.g. Ravi)",
-        te: 'డ్రైవర్ పేరు మాత్రమే పంపండి 🙏\n(ఉదా: రవి)',
       }),
   },
   /** The number step got something that isn't a valid 10-digit mobile number. */
@@ -380,29 +366,12 @@ const M = {
         te: 'సరే 👍 మీ మొబైల్ నంబర్ పంపండి\n(ఉదా: 98765 43210)',
       }),
   },
-  askTime: {
-    body: (lang, r) =>
-      pick(lang, {
-        ta: `லோடிங்குக்கு (${day(r.loading_date, 'ta')}) எத்தனை மணிக்கு வருவீங்க?`,
-        en: `What time will you reach for loading (${day(r.loading_date, 'en')})?`,
-        te: `లోడింగ్‌కు (${day(r.loading_date, 'te')}) ఎన్ని గంటలకు వస్తారు?`,
-      }),
-    interactive: (lang) => buttons(lang, 'time_6', 'time_9', 'time_other'),
-  },
-  askTimeType: {
-    body: (lang) =>
-      pick(lang, {
-        ta: 'எத்தனை மணிக்குனு டைப் பண்ணுங்க\n(உதா: காலை 7.30)',
-        en: 'Please type the time\n(e.g. 7:30 am)',
-        te: 'ఎన్ని గంటలకో టైప్ చేయండి\n(ఉదా: ఉదయం 7.30)',
-      }),
-  },
   confirmTrip: {
     body: (lang, r, c) =>
       pick(lang, {
-        ta: `சரியா பாருங்க 👇\n\n🚚 ${c.vehicle_no}\n👤 ${c.driver_name} · ${c.driver_mobile}\n⏰ ${day(r.loading_date, 'ta')}, ${clock(c.reporting_at, 'ta')}\n📍 ${route(r, 'ta')}`,
-        en: `Please check 👇\n\n🚚 ${c.vehicle_no}\n👤 ${c.driver_name} · ${c.driver_mobile}\n⏰ ${day(r.loading_date, 'en')}, ${clock(c.reporting_at, 'en')}\n📍 ${route(r, 'en')}`,
-        te: `సరిచూడండి 👇\n\n🚚 ${c.vehicle_no}\n👤 ${c.driver_name} · ${c.driver_mobile}\n⏰ ${day(r.loading_date, 'te')}, ${clock(c.reporting_at, 'te')}\n📍 ${route(r, 'te')}`,
+        ta: `சரியா பாருங்க 👇\n\n🚚 ${c.vehicle_no}\n📞 ${[c.driver_name, c.driver_mobile].filter(Boolean).join(' · ')}\n📅 ${day(r.loading_date, 'ta')}${c.reporting_at ? `, ${clock(c.reporting_at, 'ta')}` : ''}\n📍 ${route(r, 'ta')}`,
+        en: `Please check 👇\n\n🚚 ${c.vehicle_no}\n📞 ${[c.driver_name, c.driver_mobile].filter(Boolean).join(' · ')}\n📅 ${day(r.loading_date, 'en')}${c.reporting_at ? `, ${clock(c.reporting_at, 'en')}` : ''}\n📍 ${route(r, 'en')}`,
+        te: `సరిచూడండి 👇\n\n🚚 ${c.vehicle_no}\n📞 ${[c.driver_name, c.driver_mobile].filter(Boolean).join(' · ')}\n📅 ${day(r.loading_date, 'te')}${c.reporting_at ? `, ${clock(c.reporting_at, 'te')}` : ''}\n📍 ${route(r, 'te')}`,
       }),
     interactive: (lang) => buttons(lang, 'confirm_ok', 'confirm_change'),
   },

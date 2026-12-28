@@ -515,9 +515,11 @@ async function findContact(transporterId, { contextWaId = null, requirementId = 
   const read = ruleQuote(String(body));
   // A rate is a real trip rate (not "reporting 0630" or "8 30"): at least the minimum quote.
   const isRate = read.intent === 'quote' && read.amount >= agentConfig.minQuoteAmount;
-  // A vehicle number ("TN 70 AB 4521") answers the truck-details question - unless the message also has a rate.
+  // A vehicle number ("TN 70 AB 4521") answers the latest conversation waiting for one - unless the message also has a rate.
   if (VEHICLE_NO_RE.test(String(body)) && !isRate) {
-    const trip = open.find((c) => c.purpose === 'trip_details' && ['vehicle', 'confirm', null, ''].includes(c.step ?? null));
+    const trip = open.find((c) =>
+      c.purpose === 'trip_details' ? ['vehicle', 'confirm', null, ''].includes(c.step ?? null) : ['rate', 'details'].includes(c.step) && !c.vehicle_no
+    );
     if (trip) return trip;
   }
   // A rate ("make it 48000") or a withdrawal ("sorry, can't do it") belongs to the rate conversation they were in
@@ -699,21 +701,21 @@ async function retryIncoming() {
   }
 }
 
-const FIELD_LABELS = { vehicle_no: 'vehicle number', driver_name: 'driver name', driver_mobile: 'driver mobile number' };
+const FIELD_LABELS = { vehicle_no: 'vehicle number', driver_mobile: 'driver mobile number' };
 
 /**
  * Books the vehicle through the Requirements module (same as "Book vehicle") once the approved
- * transporter has sent the vehicle number, driver name and driver mobile on WhatsApp, and
+ * transporter has sent the vehicle number and driver mobile on WhatsApp, and
  * AGENT_AUTO_BOOK_DELAY_MINUTES (20) have passed since the last detail came in. The booking is
  * stored in requirement_bookings and the requirement moves to Trip follow-up.
  */
-async function autoBookVehicles() {
+export async function bookReadyVehicles() {
   const [ready] = await pool.query(
     `SELECT c.*, t.whatsapp FROM agent_contacts c
        JOIN requirements r ON r.id = c.requirement_id
        JOIN transporters t ON t.id = c.transporter_id
       WHERE c.purpose = 'trip_details' AND c.status = 'replied' AND r.status = 'open' AND r.current_stage = ${STAGE.BOOKING}
-        AND c.vehicle_no IS NOT NULL AND c.driver_name IS NOT NULL AND c.driver_mobile IS NOT NULL
+        AND c.vehicle_no IS NOT NULL AND c.driver_mobile IS NOT NULL
         AND c.updated_at <= NOW() - INTERVAL ? MINUTE
       LIMIT 20`,
     [agentConfig.autoBookDelayMinutes]
@@ -742,7 +744,8 @@ async function autoBookVehicles() {
     }
     await pool.query("UPDATE agent_contacts SET status = 'closed' WHERE id = ?", [c.id]);
     await addHistory(pool, r, STAGE.BOOKING, 'agent_booked', `booked vehicle ${c.vehicle_no} automatically from the WhatsApp details`);
-    await chat.notify(pool, { contactId: c.id, r, transporterId: c.transporter_id, key: 'bookingConfirmed', kind: 'ack', args: [r] });
+    // Booked from what they sent with the rate: the approval message already confirmed it.
+    if (c.replied_at) await chat.notify(pool, { contactId: c.id, r, transporterId: c.transporter_id, key: 'bookingConfirmed', kind: 'ack', args: [r] });
   }
 }
 
@@ -758,22 +761,30 @@ export async function rereadConversation(contactId) {
 /** The question the conversation is waiting on, again (in their language). Returns the transporter's name. */
 const remind = (contact, r) => chat.remindContact(contact, r);
 
-/** Automatic reminders for conversations with no reply. */
-async function sendDueReminders() {
+/** Between AGENT_REMINDER_HOURS (9-19), India time: nobody gets an enquiry reminder at night. */
+function inReminderHours(now = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).format(now));
+  return hour >= agentConfig.reminderHours[0] && hour < agentConfig.reminderHours[1];
+}
+
+/** Automatic reminders: no answer yet, or "truck available" with some of the details still missing. */
+export async function sendDueReminders() {
   const [due] = await pool.query(
     `SELECT c.* FROM agent_contacts c JOIN requirements r ON r.id = c.requirement_id
-      WHERE c.status = 'waiting' AND r.status = 'open' AND c.reminders_sent < ?
-        AND ((c.purpose = 'quote' AND c.replied_at IS NULL AND r.current_stage = ${STAGE.QUOTATIONS}
-              AND c.last_asked_at <= NOW() - INTERVAL ? MINUTE)
-          OR (c.purpose = 'trip_details' AND r.current_stage = ${STAGE.BOOKING}
+      WHERE r.status = 'open' AND c.reminders_sent < ?
+        AND ((c.purpose = 'quote' AND ? AND c.last_asked_at <= NOW() - INTERVAL ? MINUTE
+              AND ((c.status = 'waiting' AND c.replied_at IS NULL AND r.current_stage = ${STAGE.QUOTATIONS})
+                OR (c.status = 'replied' AND c.step IN ('rate', 'rate_typing', 'details')
+                    AND r.current_stage IN (${STAGE.QUOTATIONS}, ${STAGE.RATE_APPROVAL}))))
+          OR (c.purpose = 'trip_details' AND c.status = 'waiting' AND r.current_stage = ${STAGE.BOOKING}
               AND c.last_asked_at <= NOW() - INTERVAL ? MINUTE))
       LIMIT 50`,
-    [agentConfig.maxReminders, agentConfig.reminderAfterMinutes, agentConfig.tripReminderAfterMinutes]
+    [agentConfig.maxReminders, inReminderHours(), agentConfig.reminderAfterMinutes, agentConfig.tripReminderAfterMinutes]
   );
   for (const c of due) {
     const r = await loadRequirement(pool, c.requirement_id);
     const { name, sent } = await remind(c, r);
-    if (sent) await addHistory(pool, r, r.current_stage, 'agent_reminder', `No reply from ${name}; reminder ${c.reminders_sent + 1} sent on WhatsApp`);
+    if (sent) await addHistory(pool, r, r.current_stage, 'agent_reminder', `${c.replied_at ? `Details still missing from ${name}` : `No reply from ${name}`}; reminder ${c.reminders_sent + 1} sent on WhatsApp`);
   }
 }
 
@@ -807,12 +818,13 @@ export async function remindNow(ref) {
 
 /* ------------------------------------------------------------------ 4b. saving the quotations */
 
-// A rate waiting for the transporter to confirm it (far too high) is not clear yet either; a withdrawn one never is.
+const UNCLEAR_STEPS = ['confirm_unit', 'confirm_high', 'confirm_ton'];
+// A rate waiting for the transporter to confirm it (far too high, or per ton / full load) is not clear yet either; a withdrawn one never is.
 const isClearQuote = (c) =>
-  c.status !== 'declined' && c.quote_amount !== null && Number(c.quote_amount) >= agentConfig.minQuoteAmount && !['confirm_high', 'confirm_ton'].includes(c.step);
+  c.status !== 'declined' && c.quote_amount !== null && Number(c.quote_amount) >= agentConfig.minQuoteAmount && !UNCLEAR_STEPS.includes(c.step);
 // The same test in SQL (on agent_contacts c), so requirements that can't be saved yet don't fill the batch.
 const CLEAR_QUOTE_SQL = `(c.status <> 'declined' AND c.quote_amount IS NOT NULL AND c.quote_amount >= ${Number(agentConfig.minQuoteAmount) || 0}
-   AND COALESCE(c.step, '') NOT IN ('confirm_high', 'confirm_ton'))`;
+   AND COALESCE(c.step, '') NOT IN ('confirm_unit', 'confirm_high', 'confirm_ton'))`;
 const hasAnswered = (c) => isClearQuote(c) || c.status === 'declined';
 
 /**
@@ -880,8 +892,8 @@ async function autoSaveQuotations() {
 
 /* ------------------------------------------------------------------ 5. after rate approval */
 
-/** For every newly approved rate, ask the transporter for the vehicle and driver details. */
-async function requestTripDetails() {
+/** For every newly approved rate: tell the transporter, and ask only for truck details they haven't sent yet. */
+export async function requestTripDetails() {
   const [rows] = await pool.query(
     `SELECT r.id, a.transporter_id, a.approved_rate, t.name, t.whatsapp
        FROM requirements r
@@ -904,10 +916,26 @@ async function requestTripDetails() {
     if (!res.affectedRows) continue;
     // The other transporters' quote conversations are finished.
     await pool.query("UPDATE agent_contacts SET status = 'closed' WHERE requirement_id = ? AND purpose = 'quote' AND status = 'waiting'", [r.id]);
-    // Rate approved -> the truck details, one question at a time; everyone else who quoted hears politely.
-    await chat.openTripConversation(pool, { contactId: res.insertId, r, transporterId: row.transporter_id, rate: row.approved_rate });
+    const { complete } = await chat.openTripConversation(pool, { contactId: res.insertId, r, transporterId: row.transporter_id, rate: row.approved_rate });
     await chat.tellNotPicked(pool, r, row.transporter_id);
-    await addHistory(pool, r, STAGE.BOOKING, 'agent_trip_request', `Asked ${row.name} on WhatsApp for the vehicle and driver details`);
+    await addHistory(
+      pool,
+      r,
+      STAGE.BOOKING,
+      'agent_trip_request',
+      complete
+        ? `Told ${row.name} on WhatsApp that the rate is confirmed; using the truck and driver they sent with it`
+        : `Told ${row.name} on WhatsApp that the rate is confirmed and asked for the missing vehicle and driver details`
+    );
+    if (!isWhatsAppTestMode() && !(await hasOpenWindow(row.transporter_id))) {
+      await addHistory(
+        pool,
+        r,
+        STAGE.BOOKING,
+        'agent_needs_call',
+        `${row.name} hasn't written for a day, so WhatsApp won't deliver the confirmation. Call them.`
+      );
+    }
   }
 }
 
@@ -1498,7 +1526,7 @@ async function tick() {
         startNewRequirements,
         autoSaveQuotations,
         requestTripDetails,
-        autoBookVehicles,
+        bookReadyVehicles,
         requestPods,
         followUpCalls, // before the reminders, so nobody gets both at once
         sendDueReminders,
@@ -1608,10 +1636,13 @@ export async function getAgentView(ref) {
       language: languages.get(c.transporter_id) || null, // ta | en | null (not chosen yet)
       step: c.step, // what the chat is waiting for (language, enquiry, rate, ...)
       amount: c.quote_amount === null ? null : Number(c.quote_amount),
+      vehicleNo: c.vehicle_no || '',
+      vehicleType: c.vehicle_type || '',
+      driverMobile: c.driver_mobile || '',
       vehicleAvailable: c.vehicle_available === null ? null : Boolean(c.vehicle_available),
       state:
         c.quote_amount !== null
-          ? Number(c.quote_amount) < agentConfig.minQuoteAmount || ['confirm_high', 'confirm_ton'].includes(c.step)
+          ? Number(c.quote_amount) < agentConfig.minQuoteAmount || UNCLEAR_STEPS.includes(c.step)
             ? 'check' // amount too low to be a full-trip rate: the admin should confirm it
             : 'quoted'
           : c.status === 'declined'
@@ -1647,6 +1678,7 @@ export async function getAgentView(ref) {
         language: languages.get(tc.transporter_id) || null,
         step: tc.step, // vehicle, driver, time, confirm, done
         vehicleNo: tc.vehicle_no || '',
+        vehicleType: tc.vehicle_type || '',
         driverName: tc.driver_name || '',
         driverMobile: tc.driver_mobile || '',
         expectedReportingAt: local(tc.reporting_at),

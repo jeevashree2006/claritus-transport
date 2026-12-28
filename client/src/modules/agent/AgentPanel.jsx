@@ -17,13 +17,11 @@ import {
   Bell,
   Bot,
   CheckCircle2,
-  Clock,
   IndianRupee,
   MessageSquare,
   Phone,
   Send,
   Truck,
-  User,
 } from 'lucide-react';
 import { Alert, Badge, Button, Card, Input, Loader, Select } from '../../components/ui-kit';
 import { getErrorMessage } from '../../services/api';
@@ -345,19 +343,26 @@ function QuotesStep({ requirement, view, vetting, busy, onRemind, onApprove }) {
                     “{q.replyText}”{q.summary && <span className="agent-quote__summary"> · {q.summary}</span>}
                   </blockquote>
                 )}
+                {(q.vehicleNo || q.vehicleType || q.driverMobile) && (
+                  <p className="agent-quote__meta">
+                    {q.vehicleNo && <span>Truck: {q.vehicleNo}</span>}
+                    {q.vehicleType && <span>Type: {q.vehicleType}</span>}
+                    {q.driverMobile && <span>Driver: {q.driverMobile}</span>}
+                  </p>
+                )}
                 {q.state === 'check' && q.step === 'confirm_high' && (
                   <p className="agent-quote__check">
                     {formatMoney(q.amount)} is far above the usual rate for this route, so it isn’t ranked. The agent asked{' '}
                     {q.name} on WhatsApp to confirm it. You can also confirm it with them and approve with the right rate.
                   </p>
                 )}
-                {q.state === 'check' && q.step === 'confirm_ton' && (
+                {q.state === 'check' && ['confirm_unit', 'confirm_ton'].includes(q.step) && (
                   <p className="agent-quote__check">
-                    {formatMoney(q.amount)} was worked out from a per-tonne rate, so it isn’t ranked yet. The agent asked {q.name} on
-                    WhatsApp to confirm the total. You can also confirm it with them and approve with the right rate.
+                    {q.name} wrote {formatMoney(q.amount)} without saying if it is per ton or for the full load, so it isn’t ranked.
+                    The agent asked them on WhatsApp.
                   </p>
                 )}
-                {q.state === 'check' && !['confirm_high', 'confirm_ton'].includes(q.step) && (
+                {q.state === 'check' && !['confirm_high', 'confirm_unit', 'confirm_ton'].includes(q.step) && (
                   <p className="agent-quote__check">
                     {formatMoney(q.amount)} is too low for a full trip, so it isn’t ranked. The agent asked {q.name} on WhatsApp to
                     confirm the full amount (did they mean {formatMoney(q.amount * 1000)}?). You can also confirm it with them
@@ -462,9 +467,7 @@ function BookingStep({ requirement, view, busy, onRemind, onBook }) {
     if (td && !edited) {
       setValues({
         vehicleNo: td.vehicleNo,
-        driverName: td.driverName,
         driverMobile: td.driverMobile,
-        expectedReportingAt: td.expectedReportingAt,
       });
     }
   }, [td, edited]);
@@ -488,11 +491,10 @@ function BookingStep({ requirement, view, busy, onRemind, onBook }) {
     const driverMobile = normalizeMobile(values.driverMobile);
     const e = {};
     if (!VEHICLE_NO_RE.test(vehicleNo)) e.vehicleNo = 'Enter the vehicle number, like TN 70 AB 4521';
-    if (!values.driverName.trim()) e.driverName = 'Enter the driver’s name';
     if (!driverMobile) e.driverMobile = 'Enter a 10-digit mobile number';
 
     if (Object.keys(e).length) return setErrors(e);
-    return onBook({ vehicleNo, driverName: values.driverName.trim(), driverMobile, expectedReportingAt: values.expectedReportingAt });
+    return onBook({ vehicleNo, driverMobile });
   };
 
   return (
@@ -500,7 +502,8 @@ function BookingStep({ requirement, view, busy, onRemind, onBook }) {
       <p className="agent-panel__intro">
         {td.complete ? (
           <>
-            <Badge tone="success">Details received</Badge> {td.name} sent the vehicle and driver details on WhatsApp. The agent is
+            <Badge tone="success">Details received</Badge> {td.name} sent the vehicle and driver details on WhatsApp
+            {td.vehicleType ? ` (${td.vehicleType})` : ''}. The agent is
             booking the vehicle now and will confirm it to them on WhatsApp.
           </>
         ) : td.repliedAt ? (
@@ -516,7 +519,7 @@ function BookingStep({ requirement, view, busy, onRemind, onBook }) {
           </>
         )}
         {!td.complete &&
-          ` The vehicle is booked automatically once the vehicle number, driver name and driver mobile arrive` +
+          ` The vehicle is booked automatically once the vehicle number and driver mobile arrive` +
             (view.reminder ? `; reminders go out after ${view.reminder.afterMinutes} minutes without a reply (up to ${view.reminder.max}).` : '.')}
       </p>
       {td.replyText && <blockquote className="agent-quote__reply">“{td.replyText}”</blockquote>}
@@ -524,8 +527,6 @@ function BookingStep({ requirement, view, busy, onRemind, onBook }) {
       {values && (
         <div className="agent-panel__grid">
           <Input label="Vehicle number" name="vehicleNo" icon={Truck} value={values.vehicleNo} onChange={change} error={errors.vehicleNo} placeholder="From WhatsApp" />
-          <Input label="Expected reporting time" name="expectedReportingAt" type="datetime-local" icon={Clock} value={values.expectedReportingAt} onChange={change} />
-          <Input label="Driver name" name="driverName" icon={User} value={values.driverName} onChange={change} error={errors.driverName} placeholder="From WhatsApp" />
           <Input label="Driver mobile" name="driverMobile" type="tel" icon={Phone} value={values.driverMobile} onChange={change} error={errors.driverMobile} placeholder="From WhatsApp" />
         </div>
       )}

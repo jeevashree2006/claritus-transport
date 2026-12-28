@@ -12,7 +12,7 @@ templates are optional: until one is approved, Telugu transporters get the chat 
 
 Rules that keep the agent and the templates in step:
 
-- There is **no "Call me" button** any more. Enquiry, reminder and POD-rejected templates have only the buttons listed below, and the trip-details template has none. A template that was approved earlier with a Call me button keeps showing it until you create it again without it.
+- There is **no "Call me" button** any more. The enquiry and POD-rejected templates have only the buttons listed below. A template that was approved earlier with a Call me button keeps showing it until you create it again without it.
 
 - The template **name** must match the setting in `server/.env` (defaults shown below).
 - The **body variables** `{{1}}`, `{{2}}`, ... must be in the order listed. The agent fills them in the
@@ -96,67 +96,17 @@ Telugu (te)
 ```
 Quick replies: `✅ వాహనం ఉంది` · `❌ వాహనం లేదు`
 
-## 3. `transport_enquiry_reminder` (setting `WHATSAPP_TEMPLATE_REMINDER`)
+## 3 and 4. No template: chat messages
 
-Variables: `{{1}}` requirement no · `{{2}}` route · `{{3}}` loading date
+Before a trip only the two templates above are used. The question for the rate and truck details, the thank-you, the
+reminder and the confirmation after the approval are normal chat messages (texts in `agent.messages.js`:
+`askDetails`, `quoteReceived`, `reminder`, `trip_request`). WhatsApp delivers them only within 24 hours of the
+transporter's last message, so:
 
-Tamil (ta)
-```
-{{2}} லோடுக்கு ({{3}}) இன்னும் உங்க பதில் வரல 🙂
-வண்டி இருக்கா?
-🔖 {{1}}
-```
-Quick replies: `✅ வண்டி இருக்கு` · `🙅 இந்த லோடு வேணாம்`
+- a reminder to someone who has never answered goes out as the `transport_enquiry` (or language) template again;
+- when an approved transporter hasn't written for 24 hours, the requirement's history asks the admin to call them.
 
-English (en)
-```
-We're still waiting for your answer for {{2}} ({{3}}) 🙂
-Do you have a truck?
-🔖 {{1}}
-```
-Quick replies: `✅ Truck available` · `🙅 Skip this load`
-
-Telugu (te)
-```
-{{2}} లోడ్ ({{3}}) కోసం మీ సమాధానం ఇంకా రాలేదు 🙂
-వాహనం ఉందా?
-🔖 {{1}}
-```
-Quick replies: `✅ వాహనం ఉంది` · `🙅 ఈ లోడ్ వద్దు`
-
-## 4. `transport_trip_details` (setting `WHATSAPP_TEMPLATE_TRIP_DETAILS`)
-
-Variables: `{{1}}` requirement no · `{{2}}` route · `{{3}}` approved rate · `{{4}}` loading date
-
-Tamil (ta)
-```
-நல்ல செய்தி 🎉 உங்க {{3}} ஓகே ஆயிடுச்சு!
-{{2}}, {{4}}
-🔖 {{1}}
-
-வண்டி நம்பர் அனுப்புங்க
-(உதா: TN 70 AB 4521)
-```
-
-English (en)
-```
-Good news 🎉 Your rate of {{3}} is confirmed!
-{{2}}, {{4}}
-🔖 {{1}}
-
-Please send the truck number
-(e.g. TN 70 AB 4521)
-```
-
-Telugu (te)
-```
-శుభవార్త 🎉 మీ {{3}} రేటు ఓకే అయింది!
-{{2}}, {{4}}
-🔖 {{1}}
-
-వాహనం నంబర్ పంపండి
-(ఉదా: TN 70 AB 4521)
-```
+`transport_enquiry_reminder` and `transport_trip_details` in Meta are no longer used.
 
 ## 5. `transport_pod_request` (setting `WHATSAPP_TEMPLATE_POD_REQUEST`)
 

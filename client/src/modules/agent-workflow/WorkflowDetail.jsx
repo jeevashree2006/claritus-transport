@@ -234,8 +234,6 @@ export default function WorkflowDetail({ requirementRef, nav }) {
                 <dd>{wf.tripDetails.name}</dd>
                 <dt>Vehicle</dt>
                 <dd>{wf.tripDetails.vehicleNo || 'Not sent yet'}</dd>
-                <dt>Driver</dt>
-                <dd>{wf.tripDetails.driverName || 'Not sent yet'}</dd>
                 <dt>Driver mobile</dt>
                 <dd>{wf.tripDetails.driverMobile || 'Not sent yet'}</dd>
               </dl>

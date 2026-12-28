@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { CheckCircle2, IndianRupee, MessageSquare } from 'lucide-react';
 import { Alert, Badge, Button, Input, Table } from '../../../../components/ui-kit';
+import useAgentView from '../../../agent/useAgentView';
 import useVetting, { needsReason, vettingFor } from '../../../agent/useVetting';
 import useStageSubmit from '../../hooks/useStageSubmit';
 import { requirementsService } from '../../services/requirementsService';
@@ -20,6 +21,7 @@ export default function RateApprovalForm({ requirement, onSaved }) {
   const [note, setNote] = useState('');
   const { submitting, error, fieldErrors, setFieldErrors, submit } = useStageSubmit(onSaved);
   const vetting = useVetting(requirement.requirementNo); // transporter check (AI agent)
+  const chats = useAgentView(requirement.requirementNo, 15000)?.quotes || []; // truck and driver sent on WhatsApp with the rate
   const flagged = pick != null && needsReason(vetting, pick);
 
   const choose = (quote) => {
@@ -78,6 +80,14 @@ export default function RateApprovalForm({ requirement, onSaved }) {
           )}
         </>
       ),
+    },
+    {
+      key: 'truck',
+      header: 'Truck and driver',
+      render: (q) => {
+        const sent = chats.find((c) => c.transporterId === q.transporterId);
+        return [sent?.vehicleNo, sent?.vehicleType, sent?.driverMobile].filter(Boolean).join(' · ') || 'Not sent yet';
+      },
     },
     { key: 'amount', header: 'Quote', align: 'right', mobile: 'meta', render: (q) => formatMoney(q.amount) },
     {

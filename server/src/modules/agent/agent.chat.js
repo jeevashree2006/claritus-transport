@@ -5,8 +5,9 @@
  * passed to the manager whose number is set in Settings > WhatsApp chat (agent.answer.js).
  *
  * Conversation steps (agent_contacts.step)
- *   quote:         language -> enquiry -> rate | rate_typing | confirm_amount | confirm_high | confirm_ton -> done
- *   trip_details:  vehicle -> driver | driver_name -> driver_phone -> time | time_typing -> confirm -> done
+ *   quote:         language -> enquiry -> rate (all four details asked in one message) | rate_typing | confirm_unit |
+ *                  confirm_high -> details (something still missing) -> done
+ *   trip_details:  done at once with the details sent with the rate; else vehicle -> driver_phone -> confirm -> done
  *
  * Stage changes still go through the Requirements module's functions (via agent.service.js), so the
  * stage tables and history stay exactly as the manual flow fills them.
@@ -24,8 +25,8 @@ import {
   wantsCall,
   wantsResend,
 } from './agent.answer.js';
-import { DEFAULT_LANG, LANGS, LANG_NAME, choicesOf, greetName, isoDate, money, plain, say } from './agent.messages.js';
-import { isBackOut, normaliseMobile, readQuote, readTripDetails, ruleQuote } from './agent.reader.js';
+import { DEFAULT_LANG, DETAILS, LANGS, LANG_NAME, choicesOf, greetName, isoDate, money, plain, say } from './agent.messages.js';
+import { isBackOut, normaliseMobile, priceOffer, readDetails, readOffer, readTripDetails, ruleQuote } from './agent.reader.js';
 import * as svc from './agent.service.js';
 
 const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
@@ -233,6 +234,9 @@ const TYPED_NO = /^(no|nope|illa|illai|ila|vandi\s+illa|vandi\s+ila|not\s+availa
 const TYPED_CHANGE = /(?<![\p{L}\p{M}\p{N}_])(change|maathu|mathu|maathanum|mathanum|wrong|thappu|marchali|maarchali|మార్చ|తప్పు|மாத்த|தப்பு)(?![\p{L}\p{M}\p{N}_])/iu;
 const TYPED_ME = /(?<![\p{L}\p{M}\p{N}_])(naane|nane|naan\s+(otturen|ottuven|varen)|i\s+am\s+driving|i'?m\s+driving|myself|nene|nenu\s+naduputha|నేనే|நானே)(?![\p{L}\p{M}\p{N}_])/iu;
 
+const TYPED_TOTAL = /total|full|motha|மொத்த|మొత్తం/i;
+const TYPED_TON = /(?<![a-z])(?:per\s*)?tonn?(?:e|u|ukku)?(?![a-z])|டன்|టన్ను/i;
+
 /** A short typed answer to the button question that is waiting, as if they had tapped it; else null. */
 function typedTap(c, body) {
   const s = String(body || '').trim();
@@ -240,19 +244,28 @@ function typedTap(c, body) {
   const step = c.step || (c.purpose === 'quote' ? 'enquiry' : 'vehicle');
   if (c.purpose === 'quote') {
     if (step === 'enquiry' || step === 'language') return TYPED_YES.test(s) ? 'avail_yes' : TYPED_NO.test(s) ? 'avail_no' : null;
-    if (step === 'confirm_amount' && c.quote_amount) {
-      if (TYPED_CHANGE.test(s) || TYPED_NO.test(s)) return 'amt_change';
-      if (TYPED_YES.test(s)) return `amt_yes_${Math.round(Number(c.quote_amount) * 1000)}`;
+    if (step === 'confirm_unit' && c.quote_amount) {
+      if (TYPED_TOTAL.test(s)) return `rate_${Math.round(Number(c.quote_amount))}`;
+      if (TYPED_TON.test(s)) return `ton_${Math.round(Number(c.quote_amount))}`;
     }
-    if ((step === 'confirm_high' || step === 'confirm_ton') && c.quote_amount) {
+    if (step === 'confirm_high' && c.quote_amount) {
       if (TYPED_CHANGE.test(s) || TYPED_NO.test(s)) return 'amt_change';
       if (TYPED_YES.test(s)) return `amt_yes_${Math.round(Number(c.quote_amount))}`;
     }
     return null;
   }
-  if (step === 'driver') return TYPED_ME.test(s) ? 'driver_me' : null;
+  if (step === 'driver' || step === 'driver_phone') return TYPED_ME.test(s) ? 'driver_me' : null;
   if (step === 'confirm') return TYPED_CHANGE.test(s) || TYPED_NO.test(s) ? 'confirm_change' : TYPED_YES.test(s) ? 'confirm_ok' : null;
   return null;
+}
+
+const ASKING_DETAILS = ['rate', 'rate_typing', 'details'];
+const UNCLEAR_RATE = ['confirm_unit', 'confirm_high', 'confirm_ton', 'confirm_amount'];
+
+/** Which of the four details a quote conversation doesn't have yet, in the order they are asked. */
+function missingDetails(c) {
+  const hasRate = c.status !== 'declined' && Number(c.quote_amount) > 0 && !UNCLEAR_RATE.includes(c.step);
+  return DETAILS.filter((k) => (k === 'rate' ? !hasRate : !c[k]));
 }
 
 /** The question the conversation is waiting on, sent again (e.g. after a language change or "send again"). */
@@ -261,10 +274,9 @@ async function resendStep({ c, r, t, lang }) {
   const base = { c, r, t, lang };
   if (c.purpose === 'quote') {
     if (r.current_stage !== STAGE.QUOTATIONS || c.step === 'done' || c.status === 'declined') return;
-    if (c.step === 'rate' || c.step === 'rate_typing') return send(pool, { ...base, key: 'rateAsk', args: [r] });
-    if (c.step === 'confirm_amount' && c.quote_amount) return send(pool, { ...base, key: 'confirmAmount', args: [r, Number(c.quote_amount)] });
+    if (c.step === 'confirm_unit' && c.quote_amount) return send(pool, { ...base, key: 'confirmUnit', args: [r, Number(c.quote_amount)] });
     if (c.step === 'confirm_high' && c.quote_amount) return send(pool, { ...base, key: 'confirmHigh', args: [r, Number(c.quote_amount)] });
-    if (c.step === 'confirm_ton' && c.quote_amount) return sendPerTon(base, Number(c.quote_amount));
+    if (ASKING_DETAILS.includes(c.step)) return send(pool, { ...base, key: 'askDetails', args: [r, missingDetails(c)] });
     return send(pool, { ...base, key: 'enquiry', args: [r, greetName(t)], kind: 'enquiry' });
   }
   if (r.current_stage === STAGE.BOOKING && c.status !== 'replied') return askTripStep(c, r, t, lang);
@@ -328,7 +340,7 @@ async function nudge(base, step, { silent = false } = {}, body = '') {
   const { c, r } = base;
   const [[last]] = await pool.query("SELECT kind FROM agent_messages WHERE contact_id = ? AND direction = 'out' ORDER BY id DESC LIMIT 1", [c.id]);
   if (last?.kind === 'nudge') return;
-  if (step === 'rate' || step === 'rate_typing') return send(pool, { ...base, key: 'rateType', kind: 'nudge', args: [r] });
+  if (ASKING_DETAILS.includes(step)) return send(pool, { ...base, key: 'askDetails', kind: 'nudge', args: [r, missingDetails(c)] });
   if (step === 'enquiry' || !step) return send(pool, { ...base, key: 'nudge', kind: 'nudge', args: [['avail_yes', 'avail_no']] });
 }
 
@@ -366,16 +378,28 @@ export async function sendEnquiryAfterCall(conn, { contactId, r, lang }) {
   await conn.query("UPDATE agent_contacts SET step = 'enquiry', last_asked_at = NOW() WHERE id = ?", [c.id]);
 }
 
-async function setQuote(base, amount, how) {
+/** After anything new: asks only for what is still missing, or thanks them when everything is in. */
+async function finishQuote(base, { silent = false } = {}) {
+  const { r } = base;
+  const c = await contactRow(base.c.id);
+  const missing = missingDetails(c);
+  await setStep(c.id, missing.length ? 'details' : 'done');
+  if (silent) return;
+  if (missing.length) return send(pool, { ...base, c, key: 'askDetails', args: [r, missing] });
+  await send(pool, { ...base, c, key: 'quoteReceived', args: [r, Number(c.quote_amount)], kind: 'ack' });
+}
+
+/** Saves the whole-load rate. It counts as a quotation at once, even while the truck details are still missing. */
+async function setQuote(base, amount, how, opts) {
   const { c, r, t } = base;
   await pool.query(
     `UPDATE agent_contacts SET quote_amount = ?, status = 'replied', replied_at = COALESCE(replied_at, NOW()),
-            vehicle_available = COALESCE(vehicle_available, 1), step = 'done' WHERE id = ?`,
+            vehicle_available = COALESCE(vehicle_available, 1), step = 'details' WHERE id = ?`,
     [amount, c.id]
   );
   await svc.addHistory(pool, r, STAGE.QUOTATIONS, 'agent_quote', `${t.name} quoted ${money(amount)} on WhatsApp (${how})`);
   await syncLateQuote(r, t, amount);
-  await send(pool, { ...base, key: 'quoteReceived', args: [r, amount], kind: 'ack' });
+  await finishQuote(base, opts);
 }
 
 /**
@@ -476,25 +500,12 @@ async function askHighQuote(base, amount, limit, opts) {
   if (!opts.silent) await send(pool, { ...base, key: 'confirmHigh', args: [r, amount] });
 }
 
-/** "23 x 1,325 = 30,475 - is that final?" Without `rate`, it is worked back from the total. */
-function sendPerTon(base, total, rate, guessed = false) {
-  const tonnes = Number(base.r.quantity_tonnes);
-  return send(pool, { ...base, key: 'confirmPerTon', args: [base.r, total, rate || Math.round(total / tonnes), tonnes, guessed] });
-}
-
-/** A per-tonne rate is saved as a total only after the transporter says it is right. */
-async function askPerTon(base, { rate, tonnes }, guessed, opts) {
+/** "48000" when we asked for a rate per ton: per ton, or the whole load? */
+async function askUnit(base, figure, opts) {
   const { c, r, t } = base;
-  const total = Math.round(rate * tonnes);
-  await pool.query("UPDATE agent_contacts SET quote_amount = ?, status = 'replied', step = 'confirm_ton', last_asked_at = NOW() WHERE id = ?", [total, c.id]);
-  await svc.addHistory(
-    pool,
-    r,
-    STAGE.QUOTATIONS,
-    'agent_quote_per_ton',
-    `${t.name} wrote ${money(rate)} on WhatsApp, ${guessed ? 'looks like' : 'as'} a per-tonne rate: ${tonnes} t x ${money(rate)} = ${money(total)}, asked them to confirm`
-  );
-  if (!opts.silent) await sendPerTon(base, total, rate, guessed);
+  await pool.query("UPDATE agent_contacts SET quote_amount = ?, status = 'replied', step = 'confirm_unit', last_asked_at = NOW() WHERE id = ?", [figure, c.id]);
+  await svc.addHistory(pool, r, STAGE.QUOTATIONS, 'agent_quote_unclear', `${t.name} wrote ${money(figure)} on WhatsApp; asked if it is per ton or for the full load`);
+  if (!opts.silent) await send(pool, { ...base, key: 'confirmUnit', args: [r, figure] });
 }
 
 async function onQuote(base, body, tap, opts) {
@@ -506,109 +517,116 @@ async function onQuote(base, body, tap, opts) {
   if (id === 'avail_yes') {
     await pool.query(
       `UPDATE agent_contacts SET vehicle_available = 1, status = IF(status = 'declined', 'replied', IF(status = 'waiting', 'replied', status)),
-              replied_at = COALESCE(replied_at, NOW()), reply_summary = 'Has a truck available', step = 'rate', last_asked_at = NOW() WHERE id = ?`,
+              replied_at = COALESCE(replied_at, NOW()), reply_summary = 'Has a truck available', step = IF(COALESCE(step, '') IN ('confirm_unit', 'confirm_high'), step, 'rate'),
+              reminders_sent = 0, last_asked_at = NOW() WHERE id = ?`,
       [c.id]
     );
     await svc.addHistory(pool, r, STAGE.QUOTATIONS, 'agent_vehicle_available', `${t.name} has a truck available (WhatsApp)`);
-    return send(pool, { ...base, key: 'rateAsk', args: [r] });
+    const now = await contactRow(c.id);
+    if (UNCLEAR_RATE.includes(now.step)) return resendStep({ ...base, c: now });
+    return finishQuote(base, opts);
   }
   if (id === 'avail_no') return decline(base, 'No truck available');
   if (id === 'skip_load') return decline(base, 'Skipped this load');
   if (id === 'call_me') return callMe(base, '', 'asked for a call');
   if (id === 'rate_other' || id === 'amt_change') {
     // "No, change it" on a too-high rate: drop it so it can't be saved before the new one comes.
-    if (id === 'amt_change' && ['confirm_high', 'confirm_ton'].includes(c.step)) await pool.query('UPDATE agent_contacts SET quote_amount = NULL WHERE id = ?', [c.id]);
+    if (id === 'amt_change' && UNCLEAR_RATE.includes(c.step)) await pool.query('UPDATE agent_contacts SET quote_amount = NULL WHERE id = ?', [c.id]);
     await setStep(c.id, 'rate_typing');
     return send(pool, { ...base, key: 'rateType', args: [r] });
   }
-  const picked = /^(rate|amt_yes)_(\d+)$/.exec(id);
-  // An old "Yes, ₹56,000" from an earlier question (the amount was typed again since): ignore it.
-  if (picked && id.startsWith('amt_yes_') && !['confirm_amount', 'confirm_high', 'confirm_ton'].includes(c.step)) return;
+  const picked = /^(rate|ton|amt_yes)_(\d+)$/.exec(id);
   if (picked) {
+    // An old "Per ton" or "Yes, ₹56,000" from an earlier question (the rate was typed again since): ignore it.
+    if (!UNCLEAR_RATE.includes(c.step)) return;
     const value = Number(picked[2]);
-    // "Yes, ₹56,000" on an unclear amount: still ask if that is far above the usual rate.
-    if (id.startsWith('amt_yes_') && ['confirm_amount', 'confirm_ton'].includes(c.step)) {
-      const limit = await highQuoteLimit(r);
-      if (limit && value > limit) return askHighQuote(base, value, limit, opts);
-    }
-    return setQuote(base, value, id.startsWith('rate_') ? 'picked from the list' : 'confirmed');
+    if (picked[1] === 'ton') return setQuote(base, Math.round(value * Number(r.quantity_tonnes)), `${money(value)} per ton x ${Number(r.quantity_tonnes)} t`, opts);
+    return setQuote(base, value, 'confirmed', opts);
   }
   if (tap) return; // a button of another step (e.g. an old message): ignore
 
-  // Typed text: read the whole conversation (the latest rate counts).
-  const text = await freeText(c.id);
-  const read = await readQuote(text, svc.readerContext(r));
-  // A bare short number ("48", "₹52") is a rate in thousands the reader may skip: treat it as an amount to confirm.
-  const short = /^\s*(?:rs\.?|₹)?\s*(\d{1,3})\s*\/?-?\s*$/i.exec(body);
-  let amount = read.amount > 0 ? read.amount : short && Number(short[1]) > 0 ? Number(short[1]) : null;
-  // After a decline the old rate is still in the conversation: only an amount in this message brings them back.
-  if (amount && c.status === 'declined' && !short) {
-    const own = await readQuote(String(body || ''), svc.readerContext(r));
-    amount = own.amount > 0 ? own.amount : null;
+  // Typed text. Each message is read on its own and added to what they sent before; a silent re-read takes them all.
+  const all = await freeText(c.id);
+  const details = readDetails(opts.silent || !body ? all : body);
+  // Only the truck type is missing and they answer "12".
+  const bareType = /^\s*(6|8|10|12|14|16|18|22)\s*$/.exec(details.rest);
+  if (bareType && !c.vehicle_type && c.step === 'details' && !missingDetails(c).includes('rate')) {
+    details.vehicleType = `${bareType[1]} wheel`;
+    details.rest = '';
   }
+  const read = await readOffer(details.rest, svc.readerContext(r));
+  const changed =
+    (details.vehicleNo && details.vehicleNo !== c.vehicle_no) ||
+    (details.driverMobile && details.driverMobile !== c.driver_mobile) ||
+    (details.vehicleType && details.vehicleType !== c.vehicle_type);
   await pool.query(
     `UPDATE agent_contacts SET status = IF(status = 'waiting', 'replied', status), replied_at = COALESCE(replied_at, NOW()),
-            reply_text = ?, reply_summary = ?, vehicle_available = COALESCE(?, vehicle_available) WHERE id = ?`,
-    [text, read.summary, read.vehicleAvailable === null ? null : Number(read.vehicleAvailable), c.id]
+            reply_text = ?, reply_summary = ?, vehicle_available = COALESCE(?, vehicle_available),
+            vehicle_no = COALESCE(?, vehicle_no), driver_mobile = COALESCE(?, driver_mobile), vehicle_type = COALESCE(?, vehicle_type) WHERE id = ?`,
+    [
+      all,
+      changed && !read.figure ? 'Sent truck details' : read.summary,
+      read.vehicleAvailable === null ? null : Number(read.vehicleAvailable),
+      details.vehicleNo || null,
+      details.driverMobile || null,
+      details.vehicleType || null,
+      c.id,
+    ]
   );
-  const sameAsStored = Boolean(amount) && Number(c.quote_amount) === amount;
-  // A withdrawal after quoting ("sorry, no truck now"): the whole conversation still holds the old rate,
-  // so when no new amount came, the latest message is read on its own.
-  if (c.status !== 'declined' && (!amount || sameAsStored)) {
-    const withdraws = !amount ? read.intent === 'decline' : Boolean(body) && (await readQuote(body, svc.readerContext(r))).intent === 'decline';
-    if (withdraws) return opts.silent ? undefined : decline(base, 'Not available');
-  }
-  // Retyping the amount we asked about ("yes 800000", "56") confirms it.
-  if (
-    sameAsStored &&
-    ['confirm_high', 'confirm_amount', 'confirm_ton'].includes(c.step) &&
-    String(body).replace(/[\s,]/g, '').includes(String(amount))
-  ) {
-    if (opts.silent) return;
-    if (c.step !== 'confirm_amount') return setQuote(base, amount, 'confirmed');
-    const full = amount * 1000;
+
+  if (read.figure) {
     const limit = await highQuoteLimit(r);
-    if (limit && full > limit) return askHighQuote(base, full, limit, opts);
-    return setQuote(base, full, 'confirmed');
+    const price = priceOffer(read, r.quantity_tonnes, limit);
+    if (price.ask) return askUnit(base, read.figure, opts);
+    if (price.total >= agentConfig.minQuoteAmount) {
+      const same = Number(c.quote_amount) === price.total && c.status !== 'declined';
+      // Typing the very high rate again confirms it.
+      if (limit && price.total > limit && !(same && !['confirm_unit', 'confirm_amount'].includes(c.step))) return askHighQuote(base, price.total, limit, opts);
+      if (same && !UNCLEAR_RATE.includes(c.step)) return finishQuote(base, opts);
+      return setQuote(base, price.total, price.rate ? `${money(price.rate)} per ton x ${Number(r.quantity_tonnes)} t` : 'typed', opts);
+    }
   }
-  // They repeated the per-tonne rate instead of saying yes: ask again.
-  if (sameAsStored && c.step === 'confirm_ton' && read.perTon && /\d/.test(body)) return opts.silent ? undefined : sendPerTon(base, amount, read.perTon.rate);
-  if (amount && !sameAsStored) {
-    if (read.perTon) return askPerTon(base, read.perTon, false, opts);
-    // "1325" for a whole lorry load is far more likely a per-tonne rate: ask, never assume.
-    const tonnes = Number(r.quantity_tonnes);
-    if (amount >= 500 && amount < 5000 && tonnes >= 3) return askPerTon(base, { rate: amount, tonnes }, true, opts);
-    if (amount < agentConfig.minQuoteAmount) {
-      // "56" for a full trip is almost certainly ₹56,000: don't rank it, ask with buttons.
-      await pool.query("UPDATE agent_contacts SET quote_amount = ?, status = 'replied', step = 'confirm_amount', last_asked_at = NOW() WHERE id = ?", [
-        amount,
-        c.id,
-      ]);
-      await svc.addHistory(pool, r, STAGE.QUOTATIONS, 'agent_quote_unclear', `${t.name} wrote "${amount}" on WhatsApp; amount unclear, asked them to confirm`);
-      if (!opts.silent) await send(pool, { ...base, key: 'confirmAmount', args: [r, amount] });
-      return;
-    }
-    const limit = await highQuoteLimit(r);
-    if (limit && amount > limit) return askHighQuote(base, amount, limit, opts);
-    if (opts.silent) {
-      await pool.query("UPDATE agent_contacts SET quote_amount = ?, status = 'replied', step = 'done' WHERE id = ?", [amount, c.id]);
-      await syncLateQuote(r, t, amount);
-      return;
-    }
-    return setQuote(base, amount, 'typed');
+  // A withdrawal, also after quoting ("sorry, no truck now").
+  if (c.status !== 'declined' && !read.figure && read.intent === 'decline') return opts.silent ? undefined : decline(base, 'Not available');
+  if (changed && c.status !== 'declined') {
+    if (UNCLEAR_RATE.includes(c.step)) return opts.silent ? undefined : resendStep({ ...base, c: await contactRow(c.id) });
+    return finishQuote(base, opts);
   }
   if (read.intent === 'question' || looksLikeQuestion(body)) return answer(base, body, { stage: 'we are collecting rates for this load' }, opts);
-  if (!amount && c.step !== 'done') return nudge(base, c.step, opts, body);
-  if (!amount && !opts.silent) await handleRequest(base, body, { useLlm: true }); // e.g. "call me" after quoting
+  if (c.step !== 'done') return nudge(base, c.step, opts, body);
+  if (!opts.silent) await handleRequest(base, body, { useLlm: true }); // e.g. "call me" after quoting
 }
 
 /* ------------------------------------------------------------------ 2. truck details (trip conversation) */
 
-/** First message after the rate approval (template when the chat window is closed). */
+/** What the approved transporter still has to send. The truck type alone never holds a booking up. */
+function missingForTrip(c) {
+  const needed = DETAILS.filter((k) => ['driver_mobile', 'vehicle_no'].includes(k) && !c[k]);
+  return needed.length && !c.vehicle_type ? [...needed, 'vehicle_type'] : needed;
+}
+
+/**
+ * First message after the rate approval: the confirmation. The truck and driver sent with the rate are used for the
+ * booking; only what is missing is asked. Returns { complete } - true when nothing has to be asked.
+ */
 export async function openTripConversation(db, { contactId, r, transporterId, rate }) {
   const t = await transporterRow(transporterId, db);
-  await send(db, { c: { id: contactId }, r, t, key: 'trip_request', lang: await langOf(t.id, db), args: [r, rate], kind: 'trip_request' });
-  await db.query("UPDATE agent_contacts SET step = 'vehicle' WHERE id = ?", [contactId]);
+  const [[sent]] = await db.query(
+    "SELECT vehicle_no, vehicle_type, driver_mobile FROM agent_contacts WHERE requirement_id = ? AND transporter_id = ? AND purpose = 'quote'",
+    [r.id, transporterId]
+  );
+  const c = { id: contactId, vehicle_no: null, vehicle_type: null, driver_mobile: null, ...sent };
+  const missing = missingForTrip(c);
+  await db.query('UPDATE agent_contacts SET vehicle_no = ?, vehicle_type = ?, driver_mobile = ?, status = ?, step = ? WHERE id = ?', [
+    c.vehicle_no,
+    c.vehicle_type,
+    c.driver_mobile,
+    missing.length ? 'waiting' : 'replied',
+    !missing.length ? 'done' : c.vehicle_no ? 'driver_phone' : 'vehicle',
+    contactId,
+  ]);
+  await send(db, { c, r, t, key: 'trip_request', lang: await langOf(t.id, db), args: [r, rate, c, missing], kind: 'trip_request' });
+  return { complete: !missing.length };
 }
 
 /**
@@ -644,6 +662,8 @@ export function parseTime(text) {
   return `${pad2(h)}:${pad2(min)}`;
 }
 
+const driverText = (c) => [c.driver_name, c.driver_mobile].filter(Boolean).join(' ');
+
 /** Asks for the first detail still missing; with everything in, shows the summary to confirm. */
 export async function askTripStep(c, r, t, lang, { again = false } = {}) {
   const base = { c, r, t, lang };
@@ -657,27 +677,15 @@ export async function askTripStep(c, r, t, lang, { again = false } = {}) {
       const [[a]] = await pool.query('SELECT approved_rate FROM requirement_rate_approvals WHERE requirement_id = ?', [r.id]);
       key = 'trip_request';
       kind = 'trip_request';
-      args.push(a?.approved_rate || 0, true);
+      args.push(a?.approved_rate || 0, c, missingForTrip(c), true);
     } else key = 'askVehicle';
-  } else if (!c.driver_name || !c.driver_mobile) {
-    // "Another driver": the name, then the number, one question at a time.
-    const typing = ['driver_name', 'driver_phone', 'driver_details'].includes(c.step);
-    if (typing && c.driver_name) {
-      step = 'driver_phone';
-      key = 'askDriverPhone';
-      args.push(c.driver_name);
-    } else if (typing) {
-      step = 'driver_name';
-      key = 'askDriverName';
-    } else {
-      step = 'driver';
-      key = 'askDriver';
-    }
-  } else if (!c.reporting_at) {
-    step = c.step === 'time_typing' ? 'time_typing' : 'time';
-    key = step === 'time_typing' ? 'askTimeType' : 'askTime';
+  } else if (!c.driver_mobile) {
+    // Only the driver's number is needed; a name they send anyway is kept.
+    step = 'driver_phone';
+    key = 'askDriverPhone';
+    args.push(c.driver_name);
   } else if (!agentConfig.confirmTripDetails) {
-    // Everything is in: no "please check" question. The booking is made at once (autoBookVehicles) and the
+    // Everything is in: no "please check" question. The booking is made at once (bookReadyVehicles) and the
     // transporter gets "Booking confirmed". Set AGENT_CONFIRM_TRIP_DETAILS=yes to ask them to confirm first.
     await pool.query("UPDATE agent_contacts SET status = 'replied', step = 'done' WHERE id = ?", [c.id]);
     await svc.addHistory(
@@ -685,9 +693,9 @@ export async function askTripStep(c, r, t, lang, { again = false } = {}) {
       r,
       STAGE.BOOKING,
       'agent_trip_details',
-      `${t.name} sent vehicle ${c.vehicle_no}, driver ${c.driver_name} (${c.driver_mobile}) on WhatsApp`
+      `${t.name} sent vehicle ${c.vehicle_no}, driver ${driverText(c)} on WhatsApp`
     );
-    svc.kickWorker(); // autoBookVehicles books it and confirms on WhatsApp
+    svc.kickWorker(); // bookReadyVehicles books it and confirms on WhatsApp
     return;
   } else {
     step = 'confirm';
@@ -725,9 +733,8 @@ export async function backedOut(base, body, { silent = false } = {}) {
 }
 
 /**
- * The driver's name, then the number, typed one at a time (after "Another driver").
- * Read by rules, not the AI reader: a name is letters only, a number a valid 10-digit mobile.
- * A message with both ("Ravi 98765 43210") fills both. Returns true when it already replied.
+ * The driver's number, typed. Read by rules, not the AI reader: a valid 10-digit mobile.
+ * A name sent with it ("Ravi 98765 43210") is kept too. Returns true when it already replied.
  */
 async function onDriverTyping(base, body, opts) {
   const { c } = base;
@@ -741,26 +748,7 @@ async function onDriverTyping(base, body, opts) {
     .trim();
   const notName = /^(hi|hello|hai|ok|okay|k|yes|no|yeah|sir|madam|anna|bro|thanks|thank you|done|sure|fine|seri|sari|ama|aama|illa|vanakkam|வணக்கம்|சரி|ஆமா|இல்ல)$/iu.test(name);
   const validName = name.length >= 2 && name.length <= 60 && /\p{L}/u.test(name) && !/\d/.test(name) && !notName;
-  const asking = c.step === 'driver_phone' ? 'phone' : 'name';
 
-  if (asking === 'name') {
-    if (!validName && !mobile) {
-      if (looksLikeQuestion(text)) {
-        await answer(base, text, { stage: 'collecting the driver name' }, opts);
-        return false; // ask the name again below
-      }
-      if (!opts.silent) await send(pool, { ...base, key: 'askDriverNameAgain' });
-      return true;
-    }
-    await pool.query(
-      `UPDATE agent_contacts SET driver_name = COALESCE(?, driver_name), driver_mobile = COALESCE(?, driver_mobile),
-              step = 'driver_phone', replied_at = COALESCE(replied_at, NOW()) WHERE id = ?`,
-      [validName ? name.slice(0, 120) : null, mobile || null, c.id]
-    );
-    return false; // askTripStep asks the next missing thing (the number, or the time)
-  }
-
-  // Waiting for the number.
   if (!mobile) {
     if (looksLikeQuestion(text)) {
       await answer(base, text, { stage: 'collecting the driver phone number' }, opts);
@@ -803,16 +791,16 @@ async function onTrip(base, body, tap, opts) {
   // "sorry, truck breakdown, can't come": typed (a tapped "No" on the summary means "change the details").
   if (!tap && body && isBackOut(body)) return backedOut(base, body, opts);
   if (id === 'confirm_ok') {
-    if (c.vehicle_no && c.driver_name && c.driver_mobile) {
+    if (c.vehicle_no && c.driver_mobile) {
       await pool.query("UPDATE agent_contacts SET status = 'replied', step = 'done' WHERE id = ?", [c.id]);
       await svc.addHistory(
         pool,
         r,
         STAGE.BOOKING,
         'agent_trip_details',
-        `${t.name} confirmed vehicle ${c.vehicle_no}, driver ${c.driver_name} (${c.driver_mobile}) on WhatsApp`
+        `${t.name} confirmed vehicle ${c.vehicle_no}, driver ${driverText(c)} on WhatsApp`
       );
-      svc.kickWorker(); // autoBookVehicles books it and confirms on WhatsApp
+      svc.kickWorker(); // bookReadyVehicles books it and confirms on WhatsApp
       return;
     }
     return askTripStep(c, r, t, lang);
@@ -825,13 +813,9 @@ async function onTrip(base, body, tap, opts) {
     return send(pool, { ...base, key: 'changeTrip' });
   }
   if (id === 'driver_other') {
-    // Another driver: forget a driver picked earlier and ask the name first.
-    await pool.query("UPDATE agent_contacts SET driver_name = NULL, driver_mobile = NULL, step = 'driver_name', last_asked_at = NOW() WHERE id = ?", [c.id]);
-    return send(pool, { ...base, key: 'askDriverName' });
-  }
-  if (id === 'time_other') {
-    await setStep(c.id, 'time_typing');
-    return send(pool, { ...base, key: 'askTimeType' });
+    // Another driver (a button on older messages): forget the driver picked earlier and ask the number.
+    await pool.query("UPDATE agent_contacts SET driver_name = NULL, driver_mobile = NULL, step = 'driver_phone', last_asked_at = NOW() WHERE id = ?", [c.id]);
+    return send(pool, { ...base, key: 'askDriverPhone', args: [r] });
   }
   if (id === 'driver_me') {
     const mobile = normaliseMobile(t.mobile) || normaliseMobile(t.whatsapp) || null;
@@ -846,6 +830,8 @@ async function onTrip(base, body, tap, opts) {
       await setStep(c.id, 'driver_phone');
       return send(pool, { ...base, key: 'askDriverMobile' });
     }
+  } else if (id === 'time_other') {
+    // A button on an older message: the time is no longer needed, carry on below.
   } else if (id === 'time_6' || id === 'time_9') {
     await pool.query('UPDATE agent_contacts SET reporting_at = ?, replied_at = COALESCE(replied_at, NOW()) WHERE id = ?', [
       atLoading(id === 'time_6' ? '06:00' : '09:00'),
@@ -862,8 +848,6 @@ async function onTrip(base, body, tap, opts) {
       await pool.query('UPDATE agent_contacts SET reporting_at = ?, replied_at = COALESCE(replied_at, NOW()) WHERE id = ?', [atLoading(hhmm), c.id]);
     } else if (looksLikeQuestion(body)) {
       await answer(base, body, { stage: 'collecting the truck and driver details' }, opts);
-    } else if (!opts.silent) {
-      return send(pool, { ...base, key: 'askTimeType' });
     }
   } else {
     // Typed details: read the whole conversation (vehicle number, driver name and mobile, time).
@@ -871,6 +855,7 @@ async function onTrip(base, body, tap, opts) {
     const read = await readTripDetails(text, svc.readerContext(r));
     const merged = {
       vehicle_no: read.vehicleNo || c.vehicle_no,
+      vehicle_type: readDetails(text).vehicleType || c.vehicle_type,
       driver_name: read.driverName || c.driver_name,
       driver_mobile: read.driverMobile || c.driver_mobile,
       reporting_at: read.reportingAt ? `${read.reportingAt}:00` : c.reporting_at,
@@ -879,8 +864,8 @@ async function onTrip(base, body, tap, opts) {
       merged.vehicle_no !== c.vehicle_no || merged.driver_name !== c.driver_name || merged.driver_mobile !== c.driver_mobile || Boolean(read.reportingAt);
     await pool.query(
       `UPDATE agent_contacts SET replied_at = COALESCE(replied_at, NOW()), reply_text = ?, reply_summary = ?,
-              vehicle_no = ?, driver_name = ?, driver_mobile = ?, reporting_at = ? WHERE id = ?`,
-      [text, read.summary, merged.vehicle_no, merged.driver_name, merged.driver_mobile, merged.reporting_at, c.id]
+              vehicle_no = ?, vehicle_type = ?, driver_name = ?, driver_mobile = ?, reporting_at = ? WHERE id = ?`,
+      [text, read.summary, merged.vehicle_no, merged.vehicle_type, merged.driver_name, merged.driver_mobile, merged.reporting_at, c.id]
     );
     if (!changed && !c.vehicle_no && TYPED_NO.test(String(body || '').trim())) {
       // "No / illa": they have no truck. Thank them and close the conversation (no more questions); the team is
@@ -1038,9 +1023,11 @@ export async function remindContact(c, r) {
     [c.id, c.reminders_sent]
   );
   if (!claim.affectedRows) return { name: t.name, sent: false };
-  // Truck-details questions after the first one are plain text: outside the 24-hour window they're dropped.
-  const usesTemplate = c.purpose !== 'trip_details' || !c.vehicle_no;
-  if (!usesTemplate && !isWhatsAppTestMode() && !(await svc.hasOpenWindow(t.id))) {
+  // Only the language question and the enquiry have an approved template. Everything else is a chat message, which
+  // WhatsApp drops when they haven't written for 24 hours.
+  const unanswered = c.purpose === 'quote' && c.status === 'waiting';
+  const open = await svc.hasOpenWindow(t.id);
+  if (!unanswered && !open && !isWhatsAppTestMode()) {
     await pool.query('UPDATE agent_contacts SET reminders_sent = GREATEST(reminders_sent, ?) WHERE id = ?', [agentConfig.maxReminders, c.id]);
     await svc.addHistory(
       pool,
@@ -1052,7 +1039,9 @@ export async function remindContact(c, r) {
     return { name: t.name, sent: false };
   }
   if (c.step === 'language') await send(pool, { c, r, t, key: 'language', lang: null, kind: 'language' });
-  else if (c.purpose === 'quote') await send(pool, { c, r, t, key: 'reminder', lang, args: [r], kind: 'reminder' });
+  else if (unanswered && open) await send(pool, { c, r, t, key: 'reminder', lang, args: [r], kind: 'reminder' });
+  else if (unanswered) await send(pool, { c, r, t, key: 'enquiry', lang, args: [r, greetName(t)], kind: 'enquiry' }) // the approved template;
+  else if (c.purpose === 'quote') await send(pool, { c, r, t, key: 'askDetails', lang, args: [r, missingDetails(c), true] });
   else await askTripStep(c, r, t, lang, { again: true });
   return { name: t.name, sent: true };
 }

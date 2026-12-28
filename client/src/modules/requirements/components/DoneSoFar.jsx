@@ -13,7 +13,7 @@ export default function DoneSoFar({ requirement: r }) {
     const a = r.rateApproval;
     rows.push(['Rate approved', `${a.transporterName}, ${formatMoney(a.approvedRate)}${a.approvedRate !== a.quotedAmount ? ` (quoted ${formatMoney(a.quotedAmount)})` : ''} · ${a.approvedBy}`]);
   }
-  if (r.booking) rows.push(['Vehicle', `${r.booking.vehicleNo}, ${r.booking.driverName} (${r.booking.driverMobile})`]);
+  if (r.booking) rows.push(['Vehicle', `${r.booking.vehicleNo}, driver ${[r.booking.driverName, r.booking.driverMobile].filter(Boolean).join(' ')}`]);
   const doneMilestones = MILESTONES.filter((m) => r.milestones[m.key]);
   if (doneMilestones.length) rows.push(['Trip', doneMilestones.map((m) => m.label).join(' → ')]);
   if (r.delivery) {

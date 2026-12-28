@@ -28,7 +28,7 @@ const TRIP_COLUMNS = [
     render: (t) => (
       <>
         <span className="tr-nowrap">{t.vehicleNo}</span>
-        <span className="tr-cell-sub">{t.driverName}</span>
+        {t.driverName && <span className="tr-cell-sub">{t.driverName}</span>}
       </>
     ),
   },

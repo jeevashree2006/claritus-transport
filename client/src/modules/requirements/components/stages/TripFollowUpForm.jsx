@@ -29,7 +29,7 @@ export default function TripFollowUpForm({ requirement, onSaved }) {
     <div className="stage-form trip-layout">
       <div className="stage-form trip-layout__main">
       <p className="stage-form__intro">
-        Vehicle {booking.vehicleNo}, driver {booking.driverName} ({booking.driverMobile}). Mark each milestone as it
+        Vehicle {booking.vehicleNo}, driver {[booking.driverName, booking.driverMobile].filter(Boolean).join(' ')}. Mark each milestone as it
         happens.
       </p>
       {error && <Alert tone="danger">{error}</Alert>}

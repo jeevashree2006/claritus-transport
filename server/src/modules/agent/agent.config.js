@@ -23,21 +23,16 @@ export const agentConfig = {
     apiVersion: str('WHATSAPP_API_VERSION', 'v21.0'),
     countryCode: str('WHATSAPP_COUNTRY_CODE', '91'),
     templateLanguage: str('WHATSAPP_TEMPLATE_LANGUAGE', 'en'),
-    // Approved templates for messages sent outside WhatsApp's 24-hour reply window. Each template is
+    // Approved templates for messages sent outside WhatsApp's 24-hour reply window. Transporters get two before a trip,
+    // `language` and `enquiry`; everything else until the delivery is a normal chat message. Each template is
     // registered in Meta in Tamil (ta) and English (en) under the same name, with the same quick-reply
     // buttons as the chat sends (see docs/whatsapp-templates.md). `language` is the bilingual first question.
     templates: {
       language: str('WHATSAPP_TEMPLATE_LANGUAGE_SELECT', 'transport_language_select'),
       enquiry: str('WHATSAPP_TEMPLATE_ENQUIRY', 'transport_enquiry'),
-      reminder: str('WHATSAPP_TEMPLATE_REMINDER', 'transport_enquiry_reminder'),
-      trip_request: str('WHATSAPP_TEMPLATE_TRIP_DETAILS', 'transport_trip_details'),
       pod_request: str('WHATSAPP_TEMPLATE_POD_REQUEST', 'transport_pod_request'),
       pod_rejected: str('WHATSAPP_TEMPLATE_POD_REJECTED', 'transport_pod_rejected'),
       daily_report: str('WHATSAPP_TEMPLATE_DAILY_REPORT', 'daily_requirements_report'), // English, PDF in its header
-    },
-    // A language whose approved template has a different name in Meta; other languages use the name above.
-    templatesByLanguage: {
-      reminder: { en: str('WHATSAPP_TEMPLATE_REMINDER_EN') },
     },
     webhookVerifyToken: str('WHATSAPP_WEBHOOK_VERIFY_TOKEN'),
     appSecret: str('WHATSAPP_APP_SECRET'),
@@ -61,8 +56,7 @@ export const agentConfig = {
     mobile: str('AGENT_MANAGER_MOBILE', '+91 90000 00000'),
   },
 
-  // A quote below this (e.g. "56" when they mean ₹56,000) is flagged "Check amount": not ranked,
-  // and the transporter is asked to confirm the full amount.
+  // A total below this is never saved as a quotation.
   minQuoteAmount: int('AGENT_MIN_QUOTE_AMOUNT', 1000),
   // yes: ask the transporter to confirm the vehicle and driver details before booking; otherwise book as soon as they are all in.
   confirmTripDetails: String(process.env.AGENT_CONFIRM_TRIP_DETAILS || '').trim().toLowerCase() === 'yes',
@@ -77,7 +71,10 @@ export const agentConfig = {
   quoteWindowMinutes: int('AGENT_QUOTE_WINDOW_MINUTES', 60),
 
   // No reply after this many minutes -> reminder; at most `maxReminders` reminders per transporter.
-  reminderAfterMinutes: int('AGENT_REMINDER_AFTER_MINUTES', 120),
+  // The same for someone who said "truck available" but hasn't sent every detail.
+  reminderAfterMinutes: int('AGENT_REMINDER_AFTER_MINUTES', 15),
+  // Automatic enquiry reminders go only between these hours, India time ("0-24" = any time).
+  reminderHours: /^\d{1,2}-\d{1,2}$/.test(process.env.AGENT_REMINDER_HOURS || '') ? process.env.AGENT_REMINDER_HOURS.split('-').map(Number) : [9, 19],
   // After a rate is approved: no vehicle/driver details after this many minutes -> reminder (same max).
   tripReminderAfterMinutes: int('AGENT_TRIP_REMINDER_AFTER_MINUTES', 60),
   // The vehicle is booked this many minutes after the transporter has sent every detail (vehicle, driver,

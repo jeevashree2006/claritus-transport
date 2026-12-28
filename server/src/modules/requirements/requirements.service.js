@@ -638,6 +638,7 @@ export function approveRate(ref, { transporterId, approvedRate, note }, userId) 
 
 /* ---------------------------------------------------------------- stage 5: booking */
 
+/** The driver's name and a reporting time are not asked for; they are kept only when the transporter sent them on WhatsApp. */
 export function bookVehicle(ref, input, userId) {
   return runStage(ref, STAGE.BOOKING, async (conn, req) => {
     const [approval] = await conn.query('SELECT transporter_id FROM requirement_rate_approvals WHERE requirement_id = ?', [req.id]);
@@ -647,10 +648,10 @@ export function bookVehicle(ref, input, userId) {
       `INSERT INTO requirement_bookings
          (requirement_id, transporter_id, vehicle_no, driver_name, driver_mobile, expected_reporting_at, booked_by)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [req.id, approval[0].transporter_id, input.vehicleNo, input.driverName, input.driverMobile, input.expectedReportingAt, userId]
+      [req.id, approval[0].transporter_id, input.vehicleNo, input.driverName || '', input.driverMobile, input.expectedReportingAt || null, userId]
     );
     await setStage(conn, req.id, STAGE.TRIP_FOLLOWUP);
-    await addHistory(conn, req.id, STAGE.BOOKING, 'vehicle_booked', `Vehicle ${input.vehicleNo} booked, driver ${input.driverName}`, userId);
+    await addHistory(conn, req.id, STAGE.BOOKING, 'vehicle_booked', `Vehicle ${input.vehicleNo} booked, driver ${[input.driverName, input.driverMobile].filter(Boolean).join(' ')}`, userId);
   });
 }
 
