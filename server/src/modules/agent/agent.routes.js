@@ -271,6 +271,14 @@ router.put(
   })
 );
 
+router.post(
+  '/calls/allow-all',
+  asyncHandler(async (req, res) => {
+    const added = await calls.allowAllTransporters(req);
+    return sendSuccess(res, { data: { added }, message: added ? `Calls allowed for ${added} transporters.` : 'No new transporter to allow.' });
+  })
+);
+
 // Really calls the number: { mobile, lang }
 router.post(
   '/calls/test',

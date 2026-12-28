@@ -22,6 +22,12 @@ export const callsService = {
     return { permission: data.data.permission, message: data.message };
   },
 
+  /** Allows calls to every active transporter not yet decided. Returns the message to show. */
+  async allowAll() {
+    const { data } = await api.post('/agent/calls/allow-all');
+    return data.message;
+  },
+
   /** Really calls the number with a made-up load. Returns the message to show. */
   async testCall(mobile, lang) {
     const { data } = await api.post('/agent/calls/test', { mobile, lang });

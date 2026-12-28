@@ -394,6 +394,25 @@ export async function setPermission(transporterId, { allowed, pilot, note }, req
   return getPermission(t.id);
 }
 
+/**
+ * Admin: allow calls to every active transporter with a WhatsApp number at once. A transporter who already has a
+ * permission record is left as it is, so someone who was stopped (or pressed the stop key) stays stopped.
+ */
+export async function allowAllTransporters(req) {
+  const [result] = await pool.query(
+    `INSERT INTO agent_call_permissions (transporter_id, allowed, pilot, note, changed_by, changed_at)
+     SELECT t.id, 1, 0, ?, ?, NOW() FROM transporters t
+      WHERE t.is_active = 1 AND t.whatsapp IS NOT NULL AND t.whatsapp <> ''
+        AND NOT EXISTS (SELECT 1 FROM agent_call_permissions p WHERE p.transporter_id = t.id)`,
+    ['Agreed to reminder calls (confirmed by the administrator for all transporters)', req?.user?.id || null]
+  );
+  const added = result.affectedRows;
+  if (added) {
+    await recordAudit({ req, module: 'transporters', action: 'calls_allowed', summary: `Reminder calls allowed for ${added} transporters at once`, recordType: 'reminder_call' });
+  }
+  return added;
+}
+
 const stopCalls = (call) =>
   savePermission(
     call.transporter_id,
