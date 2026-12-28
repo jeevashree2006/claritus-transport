@@ -153,7 +153,7 @@ export default function TransporterFormModal({ transporter, onClose, onSaved }) 
         </div>
         <fieldset className="tr-dest">
           <legend>Destinations served</legend>
-          <p className="tr-muted">Every active transporter is sent each new enquiry; those who serve the destination are listed first.</p>
+          <p className="tr-muted">An enquiry goes only to transporters on its route: set the region they load from and the destinations they serve.</p>
           {destOptions ? (
             <>
               <div className="tr-dest__grid">

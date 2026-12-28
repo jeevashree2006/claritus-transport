@@ -1,9 +1,13 @@
 /**
- * Which transporters get the enquiry: every active transporter with a WhatsApp number, whatever the route.
+ * Which transporters get the enquiry: ONLY the active ones (with a WhatsApp number) who run this route.
  *
- * The order only decides who is listed first: those who did this route before (most trips, then the most
- * recent), then those who serve the destination or list the route under "Regular routes", then the rest.
- * Every pick carries a reason.
+ * A transporter runs the route when any of these is true:
+ *  - they did a trip on it with us before, in either direction (loading points of one region, such as the
+ *    Bangalore areas, count as the same start);
+ *  - their region is the loading point's region and they serve the destination (Transporters page);
+ *  - they list the route under "Regular routes".
+ * Nobody else is asked, even when no one matches: the requirement then waits with the reason shown.
+ * Most trips on the route come first, then the most recent. Every pick carries a reason.
  */
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -12,7 +16,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // Spellings of the same place, so "Bangalore" in Regular routes matches a "Bengaluru" requirement.
 const PLACE_ALIASES = { bangalore: 'bengaluru', bengalooru: 'bengaluru', madras: 'chennai', pondicherry: 'puducherry', pondy: 'puducherry', trichy: 'tiruchirappalli', coimbatore: 'coimbatore', cbe: 'coimbatore' };
 const placeKey = (name) => {
-  const k = String(name || '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const k = String(name || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
   return PLACE_ALIASES[k] || k;
 };
 
@@ -32,43 +36,50 @@ export function listsRoute(regularRoutes, fromName, toName) {
     });
 }
 
+const regionCodes = (region) => String(region || '').toUpperCase().match(/[A-Z]{2,}/g) || [];
+/** True when two region texts share a code: "BLR" and "BLR-1/2/3", or "KDR" and "KDR/MVM". */
+export const sameRegion = (a, b) => regionCodes(a).some((code) => regionCodes(b).includes(code));
+
 export async function selectTransporters(db, req) {
+  const [places] = await db.query('SELECT id, name, region FROM locations WHERE id IN (?, ?)', [req.from_location_id, req.to_location_id]);
+  const from = places.find((p) => p.id === req.from_location_id);
+  const to = places.find((p) => p.id === req.to_location_id);
+  const [withRegion] = await db.query('SELECT id, region FROM locations WHERE region IS NOT NULL');
+  const starts = [...new Set([req.from_location_id, ...withRegion.filter((l) => sameRegion(l.region, from?.region)).map((l) => l.id)])];
+
   const [rows] = await db.query(
-    `SELECT t.id, t.name, t.whatsapp, t.regular_routes, lf.name AS fromName, lt.name AS toName,
+    `SELECT t.id, t.name, t.whatsapp, t.region, t.regular_routes,
             COALESCE(rt.trips, 0) AS routeTrips, rt.lastTrip AS routeLast,
             (td.transporter_id IS NOT NULL) AS servesDestination
        FROM transporters t
-       JOIN locations lf ON lf.id = ?
-       JOIN locations lt ON lt.id = ?
-       LEFT JOIN transporter_destinations td ON td.transporter_id = t.id AND td.location_id = lt.id
+       LEFT JOIN transporter_destinations td ON td.transporter_id = t.id AND td.location_id = ?
        LEFT JOIN (
          SELECT b.transporter_id, COUNT(*) AS trips, MAX(b.booked_at) AS lastTrip
            FROM requirement_bookings b JOIN requirements r ON r.id = b.requirement_id
           WHERE r.id <> ?
-            AND ((r.from_location_id = ? AND r.to_location_id = ?) OR (r.from_location_id = ? AND r.to_location_id = ?))
+            AND ((r.from_location_id IN (?) AND r.to_location_id = ?) OR (r.from_location_id = ? AND r.to_location_id IN (?)))
           GROUP BY b.transporter_id
        ) rt ON rt.transporter_id = t.id
-      WHERE t.is_active = 1 AND t.whatsapp IS NOT NULL AND TRIM(t.whatsapp) <> ''
-      ORDER BY t.name`,
-    [req.from_location_id, req.to_location_id, req.id, req.from_location_id, req.to_location_id, req.to_location_id, req.from_location_id]
+      WHERE t.is_active = 1 AND t.whatsapp IS NOT NULL AND TRIM(t.whatsapp) <> ''`,
+    [req.to_location_id, req.id, starts, req.to_location_id, req.to_location_id, starts]
   );
 
   const time = (d) => (d ? new Date(d).getTime() : 0);
-  const onRoute = (t) => Boolean(t.servesDestination) || listsRoute(t.regular_routes, t.fromName, t.toName);
   const reasonFor = (t) => {
     if (t.routeTrips > 0) return `Did ${plural(t.routeTrips, 'trip')} on this route, last on ${fmtDate(t.routeLast)}`;
-    if (t.servesDestination) return 'Serves this destination';
-    if (onRoute(t)) return 'Lists this route under Regular routes';
-    return 'Every active transporter is asked';
+    if (t.servesDestination && sameRegion(t.region, from?.region)) return `Loads from ${t.region} and serves this destination`;
+    if (listsRoute(t.regular_routes, from?.name, to?.name)) return 'Lists this route under Regular routes';
+    return null;
   };
-  const rank = (t) => (t.routeTrips > 0 ? 0 : onRoute(t) ? 1 : 2);
 
   const picks = rows
-    .sort((a, b) => rank(a) - rank(b) || b.routeTrips - a.routeTrips || time(b.routeLast) - time(a.routeLast) || a.name.localeCompare(b.name))
-    .map((t) => ({ id: t.id, name: t.name, whatsapp: t.whatsapp, kind: rank(t) < 2 ? 'route' : 'other', reason: reasonFor(t) }));
+    .map((t) => ({ ...t, reason: reasonFor(t) }))
+    .filter((t) => t.reason)
+    .sort((a, b) => b.routeTrips - a.routeTrips || time(b.routeLast) - time(a.routeLast) || a.name.localeCompare(b.name))
+    .map((t) => ({ id: t.id, name: t.name, whatsapp: t.whatsapp, kind: 'route', reason: t.reason }));
 
-  const onThisRoute = picks.filter((p) => p.kind === 'route').length;
-  const basis = !picks.length ? 'none' : onThisRoute === picks.length ? 'route' : 'mixed';
-  const summary = `all ${plural(picks.length, 'active transporter')}`;
-  return { picks, basis, summary };
+  const summary = picks.length
+    ? `${plural(picks.length, 'transporter')} on this route`
+    : `No active transporter with a WhatsApp number runs ${from?.name || 'this start'} to ${to?.name || 'this destination'}`;
+  return { picks, basis: picks.length ? 'route' : 'none', summary };
 }

@@ -137,7 +137,7 @@ export default function RequirementCreate({ nav }) {
     };
   }, [values.fromLocationId, values.toLocationId, values.fromPlace, values.toPlace]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // From = loading points, To = destinations. Every active transporter is sent the enquiry.
+  // From = loading points, To = destinations. Only the transporters who run that route are sent the enquiry.
   const DEST_ORDER = ['Chennai', 'Salem', 'Hosur', 'Sathyamangalam', 'Sivakasi', 'Mettupalayam', 'Madathukulam', 'Pochampalli', 'Bengaluru', 'Hyderabad / Andhra / Telangana', 'Aswaraopet', 'Tirunelveli', 'Kerala'];
   const rank = (n) => (DEST_ORDER.includes(n) ? DEST_ORDER.indexOf(n) : 99);
   const placeOptions = (role) =>
